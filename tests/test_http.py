@@ -61,3 +61,23 @@ def test_redact(monkeypatch):
     assert "a1" not in out and "b2" not in out and "zz" not in out and "gem-secret-999" not in out
     assert "what=x" in out
     assert http.redact(None) is None
+
+
+def test_arxiv_retries_after_timeout(monkeypatch):
+    from collectors import arxiv as ax
+
+    class Ok:
+        status_code = 200
+        def raise_for_status(self): pass
+
+    calls, waits = [], []
+
+    def fake_get(url, **kwargs):
+        calls.append(kwargs["timeout"])
+        if len(calls) == 1:
+            raise requests.ReadTimeout("Read timed out.")
+        return Ok()
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    assert isinstance(ax._get_with_retry({}, sleep=waits.append), Ok)
+    assert calls == [60, 60] and waits == [60]
