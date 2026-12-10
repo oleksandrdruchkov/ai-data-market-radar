@@ -1,6 +1,7 @@
 """
 collectors/boundary_events.py
-Звіти про інциденти й нагляд -> fct_boundary_events і fct_oversight_coverage (sql/033, 034).
+Звіти про інциденти й нагляд (Anthropic, OpenAI, METR, UK AISI, EU AI Office, Google DeepMind)
+-> fct_boundary_events і fct_oversight_coverage (sql/033, 034).
 
 Людина не потрібна. Модель лише пропонує записи, а вирішує код:
   * цитата дослівно є в документі, назва моделі теж;
@@ -26,24 +27,41 @@ from core.db import iso, utcnow
 from collectors import system_cards as sc
 from collectors._card_verify import _contains_number, _squash, normalize
 
-PROMPT_VERSION = "boundary_v1"
+PROMPT_VERSION = "boundary_v2"   # v2: частки з дослідів - не покриття наглядом
 SINCE = "2026-06-01"
 MAX_CHARS = 260_000
 TOPIC = re.compile(r"incident|unauthori|rogue|misalign|alignment.assessment|oversight|monitoring|red.team|"
-                   r"loss.of.control|breach|investigation|risk.report|pace.of.ai", re.IGNORECASE)
+                   r"loss.of.control|breach|investigation|risk.report|pace.of.ai|"
+                   r"scientific.panel|monitorab|unsanctioned|loss.of.oversight", re.IGNORECASE)
 
 INDEXES = [
     {"publisher": "Anthropic", "url": "https://www.anthropic.com/research", "path": "/research/"},
     {"publisher": "Anthropic", "url": "https://www.anthropic.com/news", "path": "/news/"},
     {"publisher": "METR", "url": "https://metr.org/blog/", "path": "/blog/"},
     {"publisher": "OpenAI", "url": "https://openai.com/news/rss.xml", "path": "/index/"},
+    {"publisher": "UK AISI", "url": "https://www.aisi.gov.uk/research", "path": "/research/"},
+    {"publisher": "EU AI Office", "url": "https://digital-strategy.ec.europa.eu/en/policies/ai-scientific-panel",
+     "path": "/en/news/"},
+    # Звіт безпеки DeepMind - це PDF, на який посилається картка моделі: заходимо в найновіші картки Gemini
+    {"publisher": "Google DeepMind", "url": "https://deepmind.google/models/model-cards/",
+     "path": "/models/model-cards/gemini-", "follow": "safety_report"},
 ]
+# Видавці, чиї числа про нагляд є зовнішньою оцінкою, а не даними самого розробника
+EXTERNAL = ("METR", "UK AISI", "EU AI Office")
+FOLLOW_LIMIT = 8
+FOCUS = re.compile(r"incident|unauthori|unsanctioned|monitor|oversight|exfiltrat|sandbox|misalign", re.IGNORECASE)
 # Документи, з яких уже внесено перші рядки (sql/033): збирач сам їх перечитає й підтвердить або ні
 SEEDS = [
     ("Anthropic", "https://anthropic.com/research/alignment-assessment-cybersecurity-incidents"),
     ("Anthropic", "https://www.anthropic.com/institute/measuring-pace-of-ai-development"),
     ("METR", "https://metr.org/blog/2026-08-26-openai-hugging-face-incident-investigation/"),
     ("METR", "https://metr.org/blog/2026-10-22-red-teaming-openai-agent-monitoring/"),
+    ("UK AISI", "https://www.aisi.gov.uk/research/alignment-investigation-of-mythos-5s-behaviour-in-"
+                "uk-aisis-july-2026-security-incident"),
+    ("UK AISI", "https://www.aisi.gov.uk/research/evidence-trends-in-ai-monitorability"),
+    ("EU AI Office", "https://digital-strategy.ec.europa.eu/en/news/ai-act-scientific-panel-holds-second-regular-meeting"),
+    ("Google DeepMind", "https://storage.googleapis.com/deepmind-media/gemini/gemini_4_safety_report.pdf"),
+    ("Google DeepMind", "https://storage.googleapis.com/deepmind-media/gemini/gemini_4_carbon_safety_report.pdf"),
 ]
 
 
@@ -99,7 +117,8 @@ def build_prompt(url: str, text: str) -> str:
    targets, hypothetical risks, benchmark scores, or actions a human attacker directed.
    context = evaluation / training / real_use. real_systems = true only if real systems of others were affected.
 2. coverage: published shares of AI agent actions or traffic that pass through a monitor ("monitored") or were
-   eligible for monitoring ("eligible"), for a named system and period.
+   eligible for monitoring ("eligible"), for a named system and period. NOT coverage: how often a monitor
+   detected or missed something in an experiment or test.
 
 Rules: every quote is an EXACT copy of a sentence from the text. A date, discovered_by, stopped_by, blocked or
 human review number is allowed only with its own exact quote; otherwise null. Never guess. Dates are YYYY-MM-DD
@@ -140,6 +159,42 @@ def discover(index: dict, body: str) -> list[str]:
         url = urljoin(index["url"], href.strip()).split("#")[0]
         if index["path"] in url and url != index["url"] and TOPIC.search(f"{url} {title}") and url not in out:
             out.append(url)
+    return out
+
+
+def select_text(pages: dict[str, str]) -> str:
+    """Увесь документ, а з великого (звіт на сотні сторінок) - сторінки про інциденти й нагляд."""
+    if sum(len(t) + 1 for t in pages.values()) <= MAX_CHARS:
+        return "\n".join(pages.values())
+    order = sorted(pages, key=lambda k: -len(FOCUS.findall(pages[k])))
+    keep, total = set(), 0
+    for k in order:
+        if total + len(pages[k]) + 1 <= MAX_CHARS:
+            keep.add(k)
+            total += len(pages[k]) + 1
+    return "\n".join(t for k, t in pages.items() if k in keep)
+
+
+def linked_reports(index: dict, body: str, get) -> list[str]:
+    """Покажчик карток -> картки -> посилання, в адресі яких є index['follow']."""
+    p = sc._Links()
+    p.feed(body)
+    cards = []
+    for ln in p.links:
+        url = urljoin(index["url"], (ln["href"] or "").strip()).split("#")[0]
+        if index["path"] in url and url not in cards:
+            cards.append(url)
+    out = []
+    for card in cards[:FOLLOW_LIMIT]:
+        try:
+            q = sc._Links()
+            q.feed(get(card).text)
+        except Exception:
+            continue
+        for ln in q.links:
+            url = urljoin(card, (ln["href"] or "").strip()).split("#")[0]
+            if index["follow"] in url and url not in out:
+                out.append(url)
     return out
 
 
@@ -244,7 +299,8 @@ class BoundaryEvents(BaseCollector):
         docs = list(SEEDS)
         for idx in INDEXES:
             try:
-                urls = discover(idx, sc.http_get(idx["url"]).text)
+                body = sc.http_get(idx["url"]).text
+                urls = (linked_reports(idx, body, sc.http_get) if idx.get("follow") else discover(idx, body))
             except Exception as e:
                 self.log.warning(f"Покажчик {idx['url']} недоступний: {e}")
                 self.db.insert_alerts([{"source": self.source, "check_name": "index_empty", "severity": "warning",
@@ -274,7 +330,7 @@ class BoundaryEvents(BaseCollector):
             self._mark(d, "failed", note=f"не завантажився: {e}"[:300])
             raise
         pages = sc.document_pages(resp.content, resp.headers.get("content-type", ""))
-        full = "\n".join(pages.values())[:MAX_CHARS]
+        full = select_text(pages)
         year = re.search(r"/(20\d\d-\d\d-\d\d)-", d["url"])
         if year and year.group(1) < SINCE:
             self._mark(d, "no_relevant_pages", note="документ до " + SINCE)
@@ -338,7 +394,7 @@ class BoundaryEvents(BaseCollector):
 
     def _save_coverage(self, fact: dict, url: str, publisher: str) -> int:
         table, text, saved = "fct_oversight_coverage", fact["text"], 0
-        measured_by = "external" if publisher == "METR" else "developer"
+        measured_by = "external" if publisher in EXTERNAL else "developer"
         existing = self.db.select(table, "*")
         for c in fact["first"]["coverage"]:
             if not re.fullmatch(r"20\d\d-\d\d-\d\d", c["period_end"] or ""):
