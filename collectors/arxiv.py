@@ -19,6 +19,7 @@ import requests
 from pydantic import BaseModel, Field
 
 from core import BaseCollector, RawItem
+from core.http import get_with_retry
 
 API_URL = "https://export.arxiv.org/api/query"
 NS = {"atom": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
@@ -26,7 +27,7 @@ HEADERS = {
     "User-Agent": "MarketRadarBot/2.0 (+https://github.com/oleksandrdruchkov/ai-data-market-radar)",
     "Accept": "application/atom+xml,application/xml,text/xml",
 }
-MAX_RETRIES, BACKOFF_BASE, MAX_WAIT = 4, 30, 300
+RETRY_PAUSES = (60, 180, 300)   # як у arxiv_counts: arXiv відпускає обмеження лише через кілька хвилин
 PROMPT_VERSION = "arxiv_signal_v2"
 
 
@@ -39,16 +40,9 @@ class ArxivSignal(BaseModel):
 
 
 def _get_with_retry(params: dict, sleep=time.sleep) -> requests.Response:
-    for attempt in range(1, MAX_RETRIES + 1):
-        resp = requests.get(API_URL, params=params, headers=HEADERS, timeout=25)
-        if resp.status_code in (429, 503) and attempt < MAX_RETRIES:
-            ra = resp.headers.get("Retry-After", "").strip()
-            wait = min(int(ra) if ra.isdigit() else BACKOFF_BASE * 2 ** (attempt - 1), MAX_WAIT)
-            sleep(wait)
-            continue
-        resp.raise_for_status()
-        return resp
-    raise RuntimeError("ArXiv: вичерпано спроби")
+    """Повтори при таймауті, обриві з'єднання, 429 і 5xx (core/http.py)."""
+    return get_with_retry(API_URL, params=params, headers=HEADERS, timeout=60,
+                          pauses=RETRY_PAUSES, sleep=sleep)
 
 
 def parse_feed(xml_bytes: bytes) -> list[dict]:
