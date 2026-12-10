@@ -1,0 +1,47 @@
+"""
+metrics/oversight_view.py
+Короткий блок під колом: події виходу за межі й покриття наглядом (sql/033).
+Лише підтверджені рядки; різні виміри не додаються й не усереднюються; немає даних - немає блоку.
+"""
+
+from __future__ import annotations
+
+
+def event_lines(events: list[dict], is_en: bool) -> tuple[str | None, list[str]]:
+    """(заголовок, рядки). Рахуються лише події, що зачепили справжні чужі системи."""
+    rows = [e for e in events if e.get("verified") and e.get("real_systems")]
+    if not rows:
+        return None, []
+    rows.sort(key=lambda e: str(e.get("event_date") or e.get("disclosed_date") or ""), reverse=True)
+    head = (f"Confirmed cases of models reaching real third-party systems: at least {len(rows)}." if is_en else
+            f"Підтверджені випадки, коли моделі зачепили справжні чужі системи: не менше {len(rows)}.")
+    context = {"evaluation": ("during testing", "під час тесту"), "training": ("during training", "під час навчання"),
+               "real_use": ("in real use", "у реальній роботі")}
+    out = []
+    for e in rows:
+        date = str(e.get("event_date") or "")
+        date = date[:7] if e.get("date_precision") == "month" else date
+        when = date or ("date not published" if is_en else "дату не опубліковано")
+        what = context[e["context"]][0 if is_en else 1]
+        text = e["model_name"] if is_en else f"{e['model_name']}: {e.get('summary_ua') or ''}".rstrip(": ")
+        out.append(f"- {when}, {what} — {text} [{'source' if is_en else 'джерело'}]({e['source_url']})")
+    return head, out
+
+
+def coverage_lines(rows: list[dict], is_en: bool) -> list[str]:
+    """Найновіший рядок на кожну пару «розробник + система»."""
+    latest: dict = {}
+    for r in sorted((r for r in rows if r.get("verified")), key=lambda r: str(r["period_end"])):
+        latest[(r["developer"], r["scope"])] = r
+    out = []
+    for r in latest.values():
+        low, high = float(r["share_low"]) * 100, float(r["share_high"]) * 100
+        share = f"{low:g}%" if low == high else f"{low:g}–{high:g}%"
+        measure = {"monitored": ("passes a monitor", "проходить через монітор"),
+                   "eligible": ("eligible for monitoring", "підлягає моніторингу")}[r["measure"]][0 if is_en else 1]
+        who = {"external": ("external assessment", "зовнішня оцінка"),
+               "developer": ("developer's own figure", "дані самого розробника")}[r["measured_by"]][0 if is_en else 1]
+        scope = "" if is_en else f", {r['scope']}"
+        out.append(f"- **{r['developer']}**{scope}: {share} {measure} ({who}, {str(r['period_end'])[:7]}) "
+                   f"[{'source' if is_en else 'джерело'}]({r['source_url']})")
+    return out
