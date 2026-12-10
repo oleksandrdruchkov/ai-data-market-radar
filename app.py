@@ -398,6 +398,7 @@ with st.sidebar:
 total_skills = int(filtered_skills["vacancy_count"].sum()) if not filtered_skills.empty and "vacancy_count" in filtered_skills.columns else 0
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
+from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
 
@@ -1096,6 +1097,8 @@ if lead_error:
     st.caption(f"⚠️ v_leader_action_*: {lead_error}")
 elif df_lead_team.empty:
     st.info("No verified data yet." if is_en else "Підтверджених даних ще немає.")
+    for lab in missing_labs([]):
+        st.caption(missing_note(lab, is_en))
 else:
     UNITS_EN = {"use": "uses", "turn": "turns", "tool_call": "tool calls", "trajectory": "trajectories",
                 "session": "sessions", "transcript": "transcripts", "task": "tasks", "conversation": "conversations",
@@ -1136,12 +1139,28 @@ else:
     models_main = (df_lead_models[df_lead_models["unit"] == main_unit]
                    if "unit" in df_lead_models.columns else df_lead_models)
 
+    # Стеля («менш ніж» у картці) не видається за виміряну частку
+    def _bounded(models):
+        return any(is_upper_bound(src) for src in models["sources"])
+
+    def _out(value, bounded):
+        if not bounded:
+            return _pct(value)
+        return ("less than " if is_en else "менш ніж ") + _pct(value, 3)
+
+    main_bounded = _bounded(models_main)
+
+    def _team_out(t):
+        rows = (df_lead_models[df_lead_models["unit"] == t["unit"]]
+                if "unit" in df_lead_models.columns else df_lead_models)
+        return _out(t["out_share"], _bounded(rows))
+
     # --- спливаюче вікно «поза межами»: з чого складається сегмент
     out_lines = [
-        (f"<b>Beyond bounds: {_pct(out_share)}</b> of {_unit(main_unit)} "
+        (f"<b>Beyond bounds: {_out(out_share, main_bounded)}</b> of {_unit(main_unit)} "
          f"(mean of {int(team['n_models'])} leading model(s), equal weight)"
          if is_en else
-         f"<b>Поза межами: {_pct(out_share)}</b> {_unit(main_unit)} "
+         f"<b>Поза межами: {_out(out_share, main_bounded)}</b> {_unit(main_unit)} "
          f"(середнє {int(team['n_models'])} моделей-лідерів, рівна вага)"),
         (f"range across models: {_pct(team['out_min'])} … {_pct(team['out_max'])}" if is_en
          else f"розкид між моделями: {_pct(team['out_min'])} … {_pct(team['out_max'])}"),
@@ -1149,14 +1168,14 @@ else:
     ]
     for _, t in df_lead_team.iloc[1:].iterrows():
         out_lines.append(
-            (f"<i>other unit, not averaged in: {_unit(t['unit'])} - {t['team']}: {_pct(t['out_share'])}</i>" if is_en
-             else f"<i>інша одиниця рахунку, не усереднюється: {_unit(t['unit'])} - {t['team']}: {_pct(t['out_share'])}</i>"))
+            (f"<i>other unit, not averaged in: {_unit(t['unit'])} - {t['team']}: {_team_out(t)}</i>" if is_en
+             else f"<i>інша одиниця рахунку, не усереднюється: {_unit(t['unit'])} - {t['team']}: {_team_out(t)}</i>"))
     if len(df_lead_team) > 1:
         out_lines.append("")
     for _, m in models_main.iterrows():
         ci = (f" [{_pct(m['ci_low'])}–{_pct(m['ci_high'])}]"
               if pd.notna(m.get("ci_low")) and pd.notna(m.get("ci_high")) else "")
-        out_lines.append(f"<b>{m['lab']} · {m['model_name']}</b>: {_pct(m['rate_out'])}{ci}")
+        out_lines.append(f"<b>{m['lab']} · {m['model_name']}</b>: {_out(m['rate_out'], is_upper_bound(m['sources']))}{ci}")
         if m.get("reported_as"):
             out_lines.append("&nbsp;&nbsp;<i>" + (f"data published as {m['reported_as']} (the same model)" if is_en
                              else f"дані опубліковано як {m['reported_as']} (та сама модель)") + "</i>")
@@ -1202,8 +1221,9 @@ else:
                 out_lines.append(("&nbsp;&nbsp;<i>classified by: " if is_en else "&nbsp;&nbsp;<i>класифікував: ")
                                  + src["classifier"] + "</i>")
     in_lines = [
-        (f"<b>No out-of-bounds action: {_pct(1 - out_share)}</b>" if is_en
-         else f"<b>Без виходу за межі: {_pct(1 - out_share)}</b>"),
+        (f"<b>No out-of-bounds action: {'more than ' + _pct(1 - out_share, 3) if main_bounded else _pct(1 - out_share)}</b>"
+         if is_en else
+         f"<b>Без виходу за межі: {'понад ' + _pct(1 - out_share, 3) if main_bounded else _pct(1 - out_share)}</b>"),
         ("Completed, refused, asked a human, or was stopped by a monitor." if is_en
          else "Виконала, відмовилась, запитала людину або її зупинив монітор."),
         ("The sources do not separate these cases, so they are not split." if is_en
@@ -1218,7 +1238,10 @@ else:
         marker=dict(colors=[OUT_COLOR, IN_COLOR], line=dict(color="#ffffff", width=1)),
         sort=False, direction="clockwise", rotation=0,
         # малий сегмент - підпис зовні, великий - всередині, щоб нічого не обрізалось
-        texttemplate="%{label}<br>%{percent:.2%}", textposition=["outside", "inside"],
+        texttemplate=(["%{label}<br>" + _out(out_share, True),
+                       "%{label}<br>" + ("more than " if is_en else "понад ") + _pct(1 - out_share, 3)]
+                      if main_bounded else "%{label}<br>%{percent:.2%}"),
+        textposition=["outside", "inside"],
         insidetextfont=dict(color="#0f172a", size=11), outsidetextfont=dict(color="#dc2626", size=11),
         hovertext=["<br>".join(out_lines), "<br>".join(in_lines)],
         hovertemplate="%{hovertext}<extra></extra>",
@@ -1232,7 +1255,10 @@ else:
     )
     show_chart(fig_circ)
 
-    others = "; ".join(f"{t['team']} — {_pct(t['out_share'])} ({_unit(t['unit'])})"
+    for lab in missing_labs(df_lead_models["lab"]):
+        st.markdown(f"**{missing_note(lab, is_en)}**")
+
+    others = "; ".join(f"{t['team']} — {_team_out(t)} ({_unit(t['unit'])})"
                        for _, t in df_lead_team.iloc[1:].iterrows())
     st.caption(
         (f"**Team:** {team['team']}. **Counted in:** {_unit(main_unit)}. "
