@@ -4,7 +4,8 @@ ui_overview.py
 
 1) «У скільки разів більше, ніж у грудні 2023» - одна логарифмічна вісь разів:
    - автономність моделі-лідера: METR T50 (autonomy_t50_frontier); після останнього виміру -
-     оцінка за Epoch ECI (зв'язок log10(1 + T50 хв) = a + b * ECI, підібраний з 2024-01), пунктир;
+     виміри METR об'єднаного набору (T50_combined) окремою лінією, не з'єднаною зі старою;
+     якщо їх немає - оцінка за Epoch ECI (log10(1 + T50 хв) = a + b * ECI, з 2024-01), пунктир;
    - фахівці ШІ: частка вакансій зі згадкою ШІ, Indeed AI Tracker, усі країни трекера одною лінією -
      середнє геометричне зростання країн, рівна вага (indeed_ai_share, metrics/people.py);
    - гроші: квартальні капвитрати Amazon, Alphabet, Meta, Microsoft (SEC EDGAR), простір під
@@ -147,7 +148,12 @@ def load_growth(_sb) -> tuple[dict | None, str | None]:
                            .eq("period_type", "quarter").in_("ticker", list(HYPERSCALERS))
                            .in_("metric", ["capex", "ocf", "debt_issued", "debt_repaid", "equity_issued"])
                            .gte("period_end", "2023-10-01").execute().data)
-        return {"t50": t50, "eci": eci, "ai": ai, "fin": fin, "cn_labs": load_cn_labs(_sb)}, None
+        combined = pd.DataFrame(_sb.table("fct_autonomy_horizons")
+                                .select("model_name,release_date,value_hours,ci_low,ci_high")
+                                .eq("source", "METR").eq("metric", "T50_combined")
+                                .eq("is_synthetic", False).execute().data)
+        return {"t50": t50, "eci": eci, "ai": ai, "fin": fin, "combined": combined,
+                "cn_labs": load_cn_labs(_sb)}, None
     except Exception as ex:
         return None, str(ex)[:300]
 
@@ -174,6 +180,29 @@ def autonomy_series(t50: pd.DataFrame, eci: pd.DataFrame) -> dict:
            for m in months if m > last_measured and not math.isnan(frontier.get(m, float("nan")))}
     return {"measured": t[t.index >= BASE_MONTH], "estimate": est, "base": float(t.get(BASE_MONTH, np.nan)),
             "a": a, "b": b, "se": se, "r2": r2, "n": len(fit), "last_measured": last_measured}
+
+
+def combined_frontier(rows: pd.DataFrame, after: pd.Timestamp) -> pd.DataFrame:
+    """Помісячний лідер за вимірами METR об'єднаного набору: найбільший T50 серед моделей,
+    випущених до кінця місяця. Лише місяці після `after` (останнього виміру старого набору)
+    і не далі місяця останньої виміряної моделі - нічого не продовжується і не оцінюється."""
+    cols = ["model_name", "value_hours", "ci_low", "ci_high"]
+    if rows is None or rows.empty:
+        return pd.DataFrame(columns=cols)
+    r = rows.copy()
+    r["release_date"] = pd.to_datetime(r["release_date"])
+    for c in ("value_hours", "ci_low", "ci_high"):
+        r[c] = pd.to_numeric(r[c], errors="coerce")
+    r = r.dropna(subset=["release_date", "value_hours"])
+    if r.empty:
+        return pd.DataFrame(columns=cols)
+    out = {}
+    last = r["release_date"].max().to_period("M").to_timestamp()
+    for m in pd.date_range(after + pd.offsets.MonthBegin(1), last, freq="MS"):
+        known = r[r["release_date"] < m + pd.offsets.MonthBegin(1)]
+        if not known.empty:
+            out[m] = known.loc[known["value_hours"].idxmax(), cols]
+    return pd.DataFrame.from_dict(out, orient="index", columns=cols)
 
 
 def money_quarters(fin: pd.DataFrame) -> pd.DataFrame:
@@ -212,6 +241,7 @@ def render_growth(sb, is_en: bool) -> None:
         aut = autonomy_series(data["t50"], data["eci"])
         money = money_quarters(data["fin"])
         people = people_growth(data["ai"], BASE_MONTH)
+        new_set = combined_frontier(data.get("combined"), aut["last_measured"])
     except Exception as ex:
         st.caption(f"⚠️ {type(ex).__name__}: {str(ex)[:200]}")
         return
@@ -261,7 +291,24 @@ def render_growth(sb, is_en: bool) -> None:
             text=[f"{h:.1f}" for h in meas],
             hovertemplate=_t(is_en, "%{x|%b %Y}: %{text} h task (METR T50)<br>×%{y:.0f}<extra></extra>",
                              "%{x|%m.%Y}: завдання на %{text} год (METR T50)<br>×%{y:.0f}<extra></extra>")))
-        if aut["estimate"]:
+        if not new_set.empty:
+            wide = new_set["ci_high"] > 3 * new_set["value_hours"]
+            tips = []
+            for (_, row), is_wide in zip(new_set.iterrows(), wide):
+                tip = f"{row['model_name']}: {row['value_hours']:.1f} " + _t(is_en, "h", "год")
+                if pd.notna(row["ci_low"]) and pd.notna(row["ci_high"]):
+                    tip += f"<br>95%: {row['ci_low']:.0f}–{row['ci_high']:.0f} " + _t(is_en, "h", "год")
+                if is_wide:
+                    tip += _t(is_en, " (very uncertain)", " (дуже невизначено)")
+                tips.append(tip)
+            fig.add_trace(go.Scatter(
+                x=new_set.index, y=new_set["value_hours"] / b0, mode="lines+markers",
+                line=dict(color=C_AUTONOMY, width=2, dash="dot"),
+                marker=dict(size=8, symbol="circle-open", line=dict(width=2)),
+                name=_t(is_en, "updated METR test", "оновлений тест METR"), text=tips,
+                hovertemplate=_t(is_en, "%{x|%b %Y} · updated METR test<br>%{text}<br>×%{y:.0f}<extra></extra>",
+                                 "%{x|%m.%Y} · оновлений тест METR<br>%{text}<br>×%{y:.0f}<extra></extra>")))
+        elif aut["estimate"]:
             ex_ = [aut["last_measured"]] + sorted(aut["estimate"])
             mid = [meas.iloc[-1] / b0] + [aut["estimate"][m][0] / b0 for m in ex_[1:]]
             lo = [meas.iloc[-1] / b0] + [aut["estimate"][m][1] / b0 for m in ex_[1:]]
@@ -297,15 +344,27 @@ def render_growth(sb, is_en: bool) -> None:
 
     c1, c2, c3 = st.columns(3)
     with c1:
-        st.markdown(_t(is_en,
-                       f"**Leader autonomy** — length of a task the model completes alone (METR T50). Base: "
-                       f"{b0 * 60:.0f} min. After {aut['last_measured']:%b %Y} — estimate from Epoch ECI: "
-                       f"log10(1 + T50 min) = {aut['a']:.2f} + {aut['b']:.4f} × ECI (R² {aut['r2']:.2f}, {aut['n']} months), "
-                       f"band ±2σ. Sources: METR via Epoch AI, Epoch ECI (CC BY 4.0).",
-                       f"**Автономність лідера** — довжина завдання, яке модель виконує сама (METR T50). База: "
-                       f"{b0 * 60:.0f} хв. Після {aut['last_measured']:%m.%Y} — оцінка за Epoch ECI: "
-                       f"log10(1 + T50 хв) = {aut['a']:.2f} + {aut['b']:.4f} × ECI (R² {aut['r2']:.2f}, {aut['n']} міс.), "
-                       f"смуга ±2σ. Джерела: METR через Epoch AI, Epoch ECI (CC BY 4.0)."))
+        head_en = (f"**Leader autonomy** — length of a task the model completes alone (METR T50). "
+                   f"Base: {b0 * 60:.0f} min. ")
+        head_ua = (f"**Автономність лідера** — довжина завдання, яке модель виконує сама (METR T50). "
+                   f"База: {b0 * 60:.0f} хв. ")
+        if not new_set.empty:
+            tail_en = (f"After {aut['last_measured']:%b %Y} — dotted line: the updated METR test (report of "
+                       f"20.11.2026), with longer and harder tasks added to the old ones. It is not joined to the "
+                       f"solid line: its first point is lower because the test changed, not because ability fell. "
+                       f"Sources: METR via Epoch AI (CC BY 4.0), METR.")
+            tail_ua = (f"Після {aut['last_measured']:%m.%Y} — крапкова лінія: оновлений тест METR (звіт від "
+                       f"20.11.2026), де до старих завдань додано довші й складніші. Зі суцільною лінією вона не "
+                       f"з'єднана: перша точка нижча, бо змінився тест, а не впали здатності. "
+                       f"Джерела: METR через Epoch AI (CC BY 4.0), METR.")
+        else:
+            tail_en = (f"After {aut['last_measured']:%b %Y} — estimate from Epoch ECI: log10(1 + T50 min) = "
+                       f"{aut['a']:.2f} + {aut['b']:.4f} × ECI (R² {aut['r2']:.2f}, {aut['n']} months), band ±2σ. "
+                       f"Sources: METR via Epoch AI, Epoch ECI (CC BY 4.0).")
+            tail_ua = (f"Після {aut['last_measured']:%m.%Y} — оцінка за Epoch ECI: log10(1 + T50 хв) = "
+                       f"{aut['a']:.2f} + {aut['b']:.4f} × ECI (R² {aut['r2']:.2f}, {aut['n']} міс.), смуга ±2σ. "
+                       f"Джерела: METR через Epoch AI, Epoch ECI (CC BY 4.0).")
+        st.markdown(_t(is_en, head_en + tail_en, head_ua + tail_ua))
     with c2:
         by_country = ", ".join(f"{r} ×{v:.1f}" for r, v in sorted(people["latest"].items(), key=lambda kv: -kv[1]))
         n_reg = len(people["regions"])
