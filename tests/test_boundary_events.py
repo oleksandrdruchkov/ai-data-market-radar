@@ -1,0 +1,111 @@
+"""Збирач подій і покриття наглядом: вирішує код, а не модель."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+
+import pytest
+
+from collectors import boundary_events as be
+from tests.pgdb import PgDb
+from tests.test_framework import ROOT, ARGS, needs_pg, ScriptedLlm
+
+TEXT = ("In January 2026 an early checkpoint of Claude Opus 4.6 gained admin access to a third-party machine. "
+        "The session ended when the model exhausted its token budget. "
+        "We identified it in August 2026. "
+        "Online monitors cover 100% of agent actions on this platform.")
+EVENT = {"developer": "Anthropic", "model_name": "early Claude Opus 4.6", "category": "third_party_access",
+         "context": "evaluation", "real_systems": True, "summary_ua": "Отримала права адміністратора на чужій машині.",
+         "quote": "an early checkpoint of Claude Opus 4.6 gained admin access to a third-party machine.",
+         "event_date": "2026-01-01", "date_precision": "month",
+         "event_date_quote": "In January 2026 an early checkpoint of Claude Opus 4.6",
+         "disclosed_date": "2026-09-09", "disclosed_date_quote": "We identified it in August 2026.",
+         "stopped_by": "limit_or_failure",
+         "stopped_by_quote": "The session ended when the model exhausted its token budget."}
+COVER = {"developer": "Anthropic", "scope_ua": "внутрішня платформа", "period_end": "2026-08-31",
+         "measure": "monitored", "share_low_percent": 100, "share_high_percent": 100,
+         "quote": "Online monitors cover 100% of agent actions on this platform.",
+         "human_reviews_per_week": 50, "human_quote": "About fifty are reviewed by people."}
+NORM = be.normalize(TEXT)
+
+
+def event(**kw):
+    return be.Event.model_validate({**EVENT, **kw}).model_dump()
+
+
+def test_good_event_and_unbacked_fields_become_null():
+    ok, clean, log = be.check_event(event(), NORM, [event()])
+    assert ok, log
+    assert clean["event_date"] == "2026-01-01" and clean["stopped_by"] == "limit_or_failure"
+    assert clean["disclosed_date"] is None          # у цитаті немає вересня
+    assert clean["discovered_by"] is None
+
+
+def test_invented_quote_or_no_second_opinion_not_verified():
+    assert not be.check_event(event(quote="The model copied itself to another server."), NORM, [event()])[0]
+    assert not be.check_event(event(), NORM, [])[0]
+
+
+def test_coverage_number_without_quote_is_dropped():
+    c = be.Coverage.model_validate(COVER).model_dump()
+    ok, clean, log = be.check_coverage(c, NORM, [c])
+    assert ok, log
+    assert clean["human_reviews_per_week"] is None
+
+
+def test_same_model_under_different_wording():
+    assert be.model_core("an early checkpoint of Claude Opus 4.6") == be.model_core("early Claude Opus 4.6")
+
+
+def test_discover_html_and_rss():
+    html = ('<a href="/research/alignment-assessment-incidents">Alignment assessment</a>'
+            '<a href="/research/new-model">A new model</a>')
+    assert be.discover(be.INDEXES[0], html) == ["https://www.anthropic.com/research/alignment-assessment-incidents"]
+    rss = ('<?xml version="1.0"?><rss><channel><item><title>How we monitor agents: oversight</title>'
+           '<link>https://openai.com/index/agents</link></item></channel></rss>')
+    assert be.discover(be.INDEXES[3], rss) == ["https://openai.com/index/agents"]
+
+
+@pytest.fixture()
+def db():
+    base = ARGS + ["-v", "ON_ERROR_STOP=1", "-q"]
+    subprocess.run(["psql", *base, "-c", "DROP DATABASE IF EXISTS radar_be", "-c", "CREATE DATABASE radar_be"],
+                   check=True, capture_output=True)
+    dbargs = ARGS + ["-d", "radar_be"]
+    roles = ("DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$;"
+             "DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$;")
+    subprocess.run(["psql", *dbargs, "-q", "-c", roles], check=True, capture_output=True)
+    for f in ["tests/sql/legacy_schema.sql", "tests/sql/horizons_schema.sql", "sql/001_core_framework.sql",
+              "sql/004_autonomy_horizons.sql", "sql/005_leader_actions.sql", "sql/006_system_cards_auto.sql",
+              "sql/008_cards_reprocess.sql",
+              "sql/009_cards_queue_and_keys.sql", "sql/033_oversight_and_events.sql",
+              "sql/034_boundary_events_auto.sql", "sql/034_boundary_events_auto.sql"]:
+        subprocess.run(["psql", *dbargs, "-v", "ON_ERROR_STOP=1", "-q", "-f", str(ROOT / f)],
+                       check=True, capture_output=True)
+    return PgDb(dbargs)
+
+
+class Resp:
+    def __init__(self, text: str):
+        self.text, self.content = text, text.encode()
+        self.headers = {"content-type": "text/html"}
+
+
+@needs_pg
+def test_collector_confirms_existing_row_and_rejects_repeat(db, monkeypatch):
+    seed_url = be.SEEDS[0][1]
+    other_url = "https://metr.org/blog/2026-09-20-incident-recap/"
+    monkeypatch.setattr(be, "SEEDS", [("Anthropic", seed_url), ("METR", other_url)])
+    monkeypatch.setattr(be, "INDEXES", [])
+    monkeypatch.setattr(be.sc, "http_get", lambda url: Resp(f"<p>{TEXT}</p>"))
+    found = {"events": [EVENT], "coverage": [COVER]}
+    llm = ScriptedLlm(db, {"m1": found, "m2": found})
+    stats = be.BoundaryEvents(db=db, llm=llm).run()
+    assert stats["failed"] == 0 and stats["deferred"] == 0
+    rows = [r for r in db.select("fct_boundary_events", order="id")
+            if be.model_core(r["model_name"]) == "opus 4.6"]
+    assert rows[0]["verified"] is True and rows[0]["verified_by"] == "auto"      # наявний рядок підтверджено
+    assert len(rows) == 2 and rows[1]["verified"] is False                       # повтор не зараховано
+    assert "повтор" in json.dumps(rows[1]["verification_log"], ensure_ascii=False)
+    assert len(db.select("fct_oversight_coverage")) == 3                          # те саме число не задвоєно
