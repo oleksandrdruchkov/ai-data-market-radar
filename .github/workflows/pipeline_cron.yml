@@ -80,6 +80,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: python -m collectors.system_cards
 
+      - name: Boundary events + oversight coverage (auto-verified; sql/033, 034)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: python -m collectors.boundary_events
+
       # ---------- Індекс крихкості бульбашки ШІ (sql/011_bubble_metrics.sql) ----------
 
       - name: Bubble - FRED (спреди, ставки, вакансії Indeed)
