@@ -265,14 +265,14 @@ def render_growth(sb, is_en: bool) -> None:
             fig.add_trace(go.Scatter(x=x, y=y, mode="lines", line=dict(width=0), fill="tonexty", fillcolor=col,
                                      opacity=0.85, name=name, hoverinfo="skip", showlegend=False))
         fig.add_trace(go.Scatter(x=x, y=mult, mode="lines+markers", line=dict(color=C_MONEY, width=2),
-                                 marker=dict(size=5), name=_t(is_en, "Money", "Гроші"),
+                                 marker=dict(size=5), name=_t(is_en, "Money", "Гроші"), legendrank=4,
                                  text=txt, hovertemplate="%{text}<br>×%{y:.1f}<extra></extra>"))
     # --- фахівці ШІ
     a_m = people["mult"]
     if not a_m.empty:
         fig.add_trace(go.Scatter(
             x=a_m.index, y=a_m, mode="lines", line=dict(color=C_PEOPLE, width=2.5),
-            name=_t(is_en, "AI specialists", "Фахівці ШІ"),
+            name=_t(is_en, "AI specialists", "Фахівці ШІ"), legendrank=3,
             customdata=np.stack([people["n"].reindex(a_m.index), people["low"].reindex(a_m.index),
                                  people["high"].reindex(a_m.index)], axis=1),
             hovertemplate=_t(
@@ -287,7 +287,7 @@ def render_growth(sb, is_en: bool) -> None:
         meas = aut["measured"]
         fig.add_trace(go.Scatter(
             x=meas.index, y=meas / b0, mode="lines+markers", line=dict(color=C_AUTONOMY, width=3), marker=dict(size=5),
-            name=_t(is_en, "Autonomy", "Автономність"),
+            name=_t(is_en, "Autonomy", "Автономність"), legendrank=1,
             text=[f"{h:.1f}" for h in meas],
             hovertemplate=_t(is_en, "%{x|%b %Y}: %{text} h task (METR T50)<br>×%{y:.0f}<extra></extra>",
                              "%{x|%m.%Y}: завдання на %{text} год (METR T50)<br>×%{y:.0f}<extra></extra>")))
@@ -305,7 +305,7 @@ def render_growth(sb, is_en: bool) -> None:
                 x=new_set.index, y=new_set["value_hours"] / b0, mode="lines+markers",
                 line=dict(color=C_AUTONOMY, width=2, dash="dot"),
                 marker=dict(size=8, symbol="circle-open", line=dict(width=2)),
-                name=_t(is_en, "updated METR test", "оновлений тест METR"), text=tips,
+                name=_t(is_en, "updated METR test", "оновлений тест METR"), legendrank=2, text=tips,
                 hovertemplate=_t(is_en, "%{x|%b %Y} · updated METR test<br>%{text}<br>×%{y:.0f}<extra></extra>",
                                  "%{x|%m.%Y} · оновлений тест METR<br>%{text}<br>×%{y:.0f}<extra></extra>")))
         elif aut["estimate"]:
@@ -318,16 +318,16 @@ def render_growth(sb, is_en: bool) -> None:
                                      hoverinfo="skip", showlegend=False))
             fig.add_trace(go.Scatter(
                 x=ex_, y=mid, mode="lines", line=dict(color=C_AUTONOMY, width=3, dash="dash"),
-                name=_t(is_en, "estimate", "оцінка"),
+                name=_t(is_en, "estimate", "оцінка"), legendrank=2,
                 text=[f"{v * b0:.0f}" for v in mid],
                 hovertemplate=_t(is_en, "%{x|%b %Y}: ≈ %{text} h (estimate)<br>×%{y:.0f}<extra></extra>",
                                  "%{x|%m.%Y}: ≈ %{text} год (оцінка)<br>×%{y:.0f}<extra></extra>")))
     x_end = pd.Timestamp.today().normalize() + pd.DateOffset(months=1)
     fig.update_layout(height=400, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", hovermode="closest",
-                      margin=dict(l=44, r=8, t=8, b=8),
+                      margin=dict(l=44, r=8, t=8, b=30),
                       font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
                       legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, font=dict(size=10),
-                                  itemwidth=30, tracegroupgap=0, bgcolor="rgba(255,255,255,0)"),
+                                  itemwidth=30, tracegroupgap=0, traceorder="normal", bgcolor="rgba(255,255,255,0)"),
                       yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False, range=[-0.03, 3.1],
                                  tickvals=[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
                                  ticktext=["×1", "×2", "×5", "×10", "×20", "×50", "×100", "×200", "×500", "×1000"]),
