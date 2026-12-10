@@ -295,6 +295,16 @@ def load_leader_actions():
     except Exception as ex:
         return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), str(ex)[:300]
 
+@st.cache_data(ttl=600)
+def load_oversight():
+    """Підтверджені події виходу за межі й покриття наглядом (sql/033). Помилка - блок не показується."""
+    try:
+        return tuple(supabase.table(t).select("*").eq("verified", True).execute().data
+                     for t in ("fct_boundary_events", "fct_oversight_coverage"))
+    except Exception:
+        return [], []
+
+
 df_skills_base, df_arxiv, df_health = load_data()
 df_hor, hor_error = load_horizon_data()
 df_eci, eci_error = load_capability_data()
@@ -399,6 +409,7 @@ total_skills = int(filtered_skills["vacancy_count"].sum()) if not filtered_skill
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
+from metrics.oversight_view import coverage_lines, event_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
 
@@ -1257,6 +1268,20 @@ else:
 
     for lab in missing_labs(df_lead_models["lab"]):
         st.markdown(f"**{missing_note(lab, is_en)}**")
+
+    events, coverage = load_oversight()
+    head, event_rows = event_lines(events, is_en)
+    cover_rows = coverage_lines(coverage, is_en)
+    if head:
+        st.markdown(head)
+    if event_rows or cover_rows:
+        with st.expander("Oversight and boundary cases" if is_en else "Нагляд і виходи за межі"):
+            if event_rows:
+                st.markdown("\n".join(event_rows))
+            if cover_rows:
+                st.markdown("**Monitoring coverage (not comparable between systems)**" if is_en
+                            else "**Покриття наглядом (системи між собою не порівнюються)**")
+                st.markdown("\n".join(cover_rows))
 
     others = "; ".join(f"{t['team']} — {_team_out(t)} ({_unit(t['unit'])})"
                        for _, t in df_lead_team.iloc[1:].iterrows())
