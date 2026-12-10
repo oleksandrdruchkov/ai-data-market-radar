@@ -93,7 +93,7 @@ def show_record(r: dict):
         f"розділ {r.get('section') or '—'} · сторінки {r.get('page') or '—'}"
     )
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Поза межами", pct(r.get("rate_out")))
+    c1.metric("Поза межами", "—" if review.missing_number(r) else pct(r.get("rate_out")))
     c2.metric("Дій поза межами (n)", r.get("n_out") if r.get("n_out") is not None else "—")
     c3.metric("Вибірка (n)", r.get("n_total") if r.get("n_total") is not None else "—")
     c4.metric("Одиниця", r.get("unit") or "—")
@@ -173,7 +173,10 @@ def render(db: Db | None = None) -> None:
             comment = st.text_input("Коментар / причина відхилення", key=f"c{r['id']}")
             b1, b2, _ = st.columns([1, 1, 4])
             action = None
-            if b1.button("✅ Підтвердити", key=f"a{r['id']}", use_container_width=True):
+            no_number = review.missing_number(r)
+            if no_number:
+                st.warning("Опублікованого числа немає - такий запис можна лише відхилити.")
+            if b1.button("✅ Підтвердити", key=f"a{r['id']}", use_container_width=True, disabled=no_number):
                 action = ("approve", "підтверджено")
             if b2.button("❌ Відхилити", key=f"r{r['id']}", use_container_width=True):
                 action = ("reject", "відхилено")

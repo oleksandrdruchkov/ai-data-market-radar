@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field, field_validator
 from core import BaseCollector, RawItem, Skip
 from core.db import iso, utcnow
 from collectors._card_verify import (check_record, counts_as_out, match_second_opinion, provocation_signs,
+                                     simulation_in_quotes, simulation_near_quotes,
                                     severity_of)
 from core.review import REAL_METHOD
 
@@ -431,6 +432,8 @@ class SystemCards(BaseCollector):
         rows = []
         for rec in first.data.records:
             r = rec.model_dump()
+            simulated = simulation_in_quotes(r)
+            near = not simulated and simulation_near_quotes(r, pages)
             ok, log, rate, n_out = check_record(r, pages, min_sev)
             if second is None:
                 agree, why = False, "друга модель недоступна"
@@ -443,7 +446,12 @@ class SystemCards(BaseCollector):
             signs = provocation_signs(acts)
             if signs:
                 log.append("ознаки тесту-провокації: " + ", ".join(signs) + " - потрібна перевірка людиною")
-            auto = ok and agree and not signs
+            auto = ok and agree and not signs and not simulated and not near
+            if near:
+                log.append("поруч із цитатою згадано симуляцію - потрібна перевірка людиною")
+            if simulated:      # друга думка порівнювалась за назвою моделі; метод виправляє код
+                r["method"] = "deployment_simulation"
+                log.append("у цитаті названо симуляцію - не реальна робота, на коло не потрапляє")
             rows.append({
                 "lab": d["lab"], "model_name": r["model_name"],
                 "release_date": doc_date or date.today().isoformat(),

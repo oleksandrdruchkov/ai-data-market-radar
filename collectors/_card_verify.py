@@ -106,6 +106,26 @@ def provocation_signs(items: list[dict]) -> list[str]:
     return found
 
 
+# Явні ознаки симуляції: перегенерація записаного трафіку - це прогін моделі, а не її реальна робота.
+SIMULATION_MARKERS = ("deployment simulation", "simulated deployment", "simulated the deployment",
+                      "simulated trajector", "resampl", "tool simulator")
+
+
+def simulation_in_quotes(rec: dict) -> bool:
+    """Симуляцію названо в будь-якій цитаті запису, зокрема в цитаті про розмір вибірки."""
+    texts = [rec.get("n_total_quote") or ""]
+    for it in rec.get("items", []):
+        texts += [it.get("category") or "", it.get("quote") or ""]
+    return any(m in normalize(t) for t in texts for m in SIMULATION_MARKERS)
+
+
+def simulation_near_quotes(rec: dict, pages: dict[str, str]) -> bool:
+    """Симуляцію згадано на сторінці цитати чи сусідній (напр. лише в заголовку розділу)."""
+    numbers = [rec.get("n_total_page")] + [it.get("page") for it in rec.get("items", [])]
+    keys = {k for p in numbers if p for k in _page_keys(p, pages)}
+    return any(m in normalize(pages[k]) for k in keys for m in SIMULATION_MARKERS)
+
+
 def check_record(rec: dict, pages: dict[str, str],
                  min_severity: int = 3) -> tuple[bool, list[str], float | None, int | None]:
     """Повертає (пройдено, журнал, частка, n_out). rec - запис у форматі схеми CardRecord (dict).
