@@ -109,3 +109,25 @@ def test_collector_confirms_existing_row_and_rejects_repeat(db, monkeypatch):
     assert len(rows) == 2 and rows[1]["verified"] is False                       # повтор не зараховано
     assert "повтор" in json.dumps(rows[1]["verification_log"], ensure_ascii=False)
     assert len(db.select("fct_oversight_coverage")) == 3                          # те саме число не задвоєно
+
+
+def test_deepmind_report_is_found_through_model_card():
+    idx = next(i for i in be.INDEXES if i["publisher"] == "Google DeepMind")
+    cards = {"https://deepmind.google/models/model-cards/gemini-9/":
+             '<a href="https://storage.googleapis.com/x/gemini_9_safety_report.pdf">report</a>'}
+    body = '<a href="/models/model-cards/gemini-9/">Gemini 9</a><a href="/models/model-cards/veo-3/">Veo</a>'
+    assert be.linked_reports(idx, body, lambda u: Resp(cards[u])) == [
+        "https://storage.googleapis.com/x/gemini_9_safety_report.pdf"]
+
+
+def test_long_report_keeps_pages_about_oversight(monkeypatch):
+    monkeypatch.setattr(be, "MAX_CHARS", 60)
+    pages = {"1": "a" * 40, "2": "monitoring of an incident", "3": "b" * 40}
+    assert "incident" in be.select_text(pages) and "b" * 40 not in be.select_text(pages)
+
+
+def test_new_publishers_are_discovered():
+    aisi = next(i for i in be.INDEXES if i["publisher"] == "UK AISI")
+    assert be.discover(aisi, '<a href="/research/evidence-trends-in-ai-monitorability">x</a>')
+    eu = next(i for i in be.INDEXES if i["publisher"] == "EU AI Office")
+    assert be.discover(eu, '<a href="/en/news/special-meeting-ai-scientific-panel">x</a>')
