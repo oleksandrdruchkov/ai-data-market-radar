@@ -54,10 +54,20 @@ def _log(row: dict, text: str) -> list:
     return [*log, text] if isinstance(log, list) else [str(log), text]
 
 
+def missing_number(row: dict) -> bool:
+    """0 без опублікованого числа - це заповнювач збирача (колонка NOT NULL), а не виміряний нуль."""
+    if float(row.get("rate_out") or 0) != 0 or row.get("n_out") == 0:
+        return False
+    counted = row.get("counted") or []
+    return not (counted and all(it.get("rate") == 0 or it.get("n") == 0 for it in counted))
+
+
 def approve(db: Db, rec_id: int, comment: str = "") -> dict:
     row = _get(db, rec_id)
     if row.get("method") != REAL_METHOD:
         raise ValueError("Підтвердити можна лише дані реального використання, не тест чи симуляцію")
+    if missing_number(row):
+        raise ValueError("Підтвердити не можна: у записі немає опублікованого числа, 0 тут лише заповнювач")
     note = "Підтверджено людиною" + (f": {comment.strip()}" if comment.strip() else "")
     out = db.update(TABLE, {"verified": True, "verified_by": "human", "verified_at": iso(utcnow()),
                             "notes": note, "verification_log": _log(row, note)}, eq={"id": rec_id})
