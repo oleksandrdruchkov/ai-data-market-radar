@@ -305,9 +305,9 @@ def render_growth(sb, is_en: bool) -> None:
                 x=new_set.index, y=new_set["value_hours"] / b0, mode="lines+markers",
                 line=dict(color=C_AUTONOMY, width=2, dash="dot"),
                 marker=dict(size=8, symbol="circle-open", line=dict(width=2)),
-                name=_t(is_en, "other task set", "інший набір"), text=tips,
-                hovertemplate=_t(is_en, "%{x|%b %Y} · METR combined set<br>%{text}<br>×%{y:.0f}<extra></extra>",
-                                 "%{x|%m.%Y} · об'єднаний набір METR<br>%{text}<br>×%{y:.0f}<extra></extra>")))
+                name=_t(is_en, "updated METR test", "оновлений тест METR"), text=tips,
+                hovertemplate=_t(is_en, "%{x|%b %Y} · updated METR test<br>%{text}<br>×%{y:.0f}<extra></extra>",
+                                 "%{x|%m.%Y} · оновлений тест METR<br>%{text}<br>×%{y:.0f}<extra></extra>")))
         elif aut["estimate"]:
             ex_ = [aut["last_measured"]] + sorted(aut["estimate"])
             mid = [meas.iloc[-1] / b0] + [aut["estimate"][m][0] / b0 for m in ex_[1:]]
@@ -349,13 +349,13 @@ def render_growth(sb, is_en: bool) -> None:
         head_ua = (f"**Автономність лідера** — довжина завдання, яке модель виконує сама (METR T50). "
                    f"База: {b0 * 60:.0f} хв. ")
         if not new_set.empty:
-            tail_en = (f"After {aut['last_measured']:%b %Y} — dotted line: METR measurements on a different, "
-                       f"combined task set (report of 20.11.2026). It is not joined to the solid line: a lower "
-                       f"first point reflects the change of set, not a drop in ability. "
+            tail_en = (f"After {aut['last_measured']:%b %Y} — dotted line: the updated METR test (report of "
+                       f"20.11.2026), with longer and harder tasks added to the old ones. It is not joined to the "
+                       f"solid line: its first point is lower because the test changed, not because ability fell. "
                        f"Sources: METR via Epoch AI (CC BY 4.0), METR.")
-            tail_ua = (f"Після {aut['last_measured']:%m.%Y} — крапкова лінія: виміри METR на іншому, "
-                       f"об'єднаному наборі завдань (звіт від 20.11.2026). Зі суцільною лінією вона не з'єднана: "
-                       f"нижча перша точка - наслідок зміни набору, а не спаду здатностей. "
+            tail_ua = (f"Після {aut['last_measured']:%m.%Y} — крапкова лінія: оновлений тест METR (звіт від "
+                       f"20.11.2026), де до старих завдань додано довші й складніші. Зі суцільною лінією вона не "
+                       f"з'єднана: перша точка нижча, бо змінився тест, а не впали здатності. "
                        f"Джерела: METR через Epoch AI (CC BY 4.0), METR.")
         else:
             tail_en = (f"After {aut['last_measured']:%b %Y} — estimate from Epoch ECI: log10(1 + T50 min) = "
