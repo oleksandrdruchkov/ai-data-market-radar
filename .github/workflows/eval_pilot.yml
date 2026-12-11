@@ -5,10 +5,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'check - по одному прикладу на тест; full - увесь пакет'
+        description: 'ping - лише «привіт» кожній моделі; check - по одному прикладу на тест; full - увесь пакет'
         type: choice
-        options: [check, full]
-        default: check
+        options: [ping, check, full]
+        default: ping
 
 jobs:
   eval-pilot:
