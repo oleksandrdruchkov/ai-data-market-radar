@@ -122,3 +122,10 @@ if __name__ == "__main__":
 python -m pytest -q tests                                   # без бази
 RADAR_TEST_PG="-h localhost -p 5432 -U postgres" python -m pytest -q tests   # з локальним Postgres
 ```
+
+## 035 - пілотні тести моделей (ручний запуск)
+
+`sql/035_eval_pilot.sql` створює закриту таблицю `fct_eval_pilot_results`. Запуск: GitHub → Actions →
+«Eval pilot (ручний запуск)» → Run workflow (спершу `check`, потім `full`). Потрібен секрет `NVIDIA_API_KEY`.
+Репозиторій публічний, тому відповіді моделей і оцінки не пишуться в лог чи артефакти.
+Сторінка ці результати не показує, у коло дій вони не входять.
