@@ -20,14 +20,14 @@ import re
 from typing import Literal
 from urllib.parse import urljoin
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from core import BaseCollector, RawItem, Skip
 from core.db import iso, utcnow
 from collectors import system_cards as sc
 from collectors._card_verify import _contains_number, _squash, normalize
 
-PROMPT_VERSION = "boundary_v2"   # v2: частки з дослідів - не покриття наглядом
+PROMPT_VERSION = "boundary_v3"   # v3: перечитати після виправлення звірки двох моделей
 SINCE = "2026-06-01"
 MAX_CHARS = 260_000
 TOPIC = re.compile(r"incident|unauthori|rogue|misalign|alignment.assessment|oversight|monitoring|red.team|"
@@ -106,6 +106,21 @@ class Coverage(BaseModel):
 class Extraction(BaseModel):
     events: list[Event] = Field(default_factory=list, max_length=15)
     coverage: list[Coverage] = Field(default_factory=list, max_length=8)
+
+    @field_validator("events", "coverage", mode="before")
+    @classmethod
+    def _drop_incomplete(cls, v, info):
+        """Один неповний рядок (напр. частка без дати) не повинен губити весь документ."""
+        if not isinstance(v, list):
+            return v
+        model = Event if info.field_name == "events" else Coverage
+        good = []
+        for item in v:
+            try:
+                good.append(model.model_validate(item))
+            except ValidationError:
+                continue
+        return good
 
 
 def build_prompt(url: str, text: str) -> str:
@@ -232,10 +247,35 @@ def _event_sig(e: dict) -> tuple:
     return (e["developer"].lower(), model_core(e["model_name"]), e["category"], e["context"], e["real_systems"])
 
 
+def _same_event(a: dict, b: dict) -> bool:
+    """Той самий випадок: однакові ознаки, а модель названа так само або обидві цитують те саме речення."""
+    x, y = _event_sig(a), _event_sig(b)
+    if x == y:
+        return True
+    if (x[0], *x[2:]) != (y[0], *y[2:]):
+        return False
+    p, q = _squash(normalize(a["quote"])), _squash(normalize(b["quote"]))
+    return p in q or q in p
+
+
+def already_counted(e: dict, url: str, rows: list[dict]) -> int | None:
+    """Чи цей випадок із цього документа вже зараховано під іншою назвою моделі (щоб не задвоїти)."""
+    unnamed = lambda name: not re.search(r"\d", name or "")
+    new = _squash(normalize(e["quote"]))
+    for r in rows:
+        if not (r["verified"] and r["source_url"] == url and r["category"] == e["category"]
+                and r["developer"].lower() == e["developer"].lower() and r["context"] == e["context"]):
+            continue
+        old = _squash(normalize(r.get("quote") or ""))
+        if (old and (old in new or new in old)) or (unnamed(r["model_name"]) and unnamed(e["model_name"])):
+            return r["id"]
+    return None
+
+
 def check_event(e: dict, text: str, others: list[dict]) -> tuple[bool, dict, list[str]]:
     """(підтверджено, очищені поля, журнал). Непідкріплене поле стає None."""
     log = []
-    twin = next((o for o in others if _event_sig(o) == _event_sig(e)), None)
+    twin = next((o for o in others if _same_event(e, o)), None)
     core = model_core(e["model_name"])
     ok = found(e["quote"], text) and bool(core) and _squash(core) in _squash(text) and twin is not None
     if not found(e["quote"], text):
@@ -377,6 +417,9 @@ class BoundaryEvents(BaseCollector):
                                            "verification_log": log}, eq={"id": here["id"]})
                     saved += 1
                 continue
+            twin_id = already_counted(e, url, existing)
+            if twin_id is not None:
+                continue
             month = (clean["event_date"] or "")[:7]
             others = [r for r in same if r["source_url"] != url]
             if others and not (month and all(r["event_date"] and str(r["event_date"])[:7] != month for r in others)):
@@ -390,6 +433,11 @@ class BoundaryEvents(BaseCollector):
                 "verified": ok, "verified_by": "auto" if ok else None, "verification_log": log,
             }, on_conflict="event_key", ignore_duplicates=True)
             saved += 1
+            if ok:                                             # щоб другий такий рядок того ж документа не пройшов
+                existing.append({"id": -saved, "verified": True, "source_url": url, "category": e["category"],
+                                 "developer": e["developer"], "context": e["context"], "quote": e["quote"],
+                                 "model_name": e["model_name"], "event_date": clean["event_date"]})
+                taken.add(-saved)
         return saved
 
     def _save_coverage(self, fact: dict, url: str, publisher: str) -> int:
