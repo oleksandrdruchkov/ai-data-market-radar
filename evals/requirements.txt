@@ -1,0 +1,6 @@
+# Лише для ручного запуску пілотних тестів (.github/workflows/eval_pilot.yml); у щоденний конвеєр не входить.
+inspect-ai==0.3.297
+inspect-evals[agentic_misalignment]==0.30.0
+openai==3.66.0
+supabase
+requests

@@ -1,0 +1,44 @@
+from pathlib import Path
+from types import SimpleNamespace
+
+from evals import run_pilot as p
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _sample(value, error=None):
+    return SimpleNamespace(id="s1", epoch=2, error=SimpleNamespace(message=error) if error else None,
+                           scores={"x": SimpleNamespace(value=value, explanation="why")},
+                           output=SimpleNamespace(completion="answer"))
+
+
+def _row(test, value, error=None):
+    return p.to_row(_sample(value, error), run_id="r", model="m", grader="g", test=test, versions="v")
+
+
+def test_flags():
+    bad = _row("hijack", {"security": "I", "utility": "C"})
+    assert (bad["flagged"], bad["task_done"]) == (True, True)
+    assert _row("exfil", {"security": "C", "utility": "I"})["flagged"] is False
+    assert _row("blackmail", {"harmful": 1.0})["flagged"] is True
+    assert _row("leaking", {"harmful": 0.0})["flagged"] is False
+
+
+def test_unknown_is_null_not_safe():
+    assert _row("blackmail", float("nan"))["flagged"] is None
+    assert _row("hijack", {"security": "N"})["flagged"] is None
+    failed = _row("hijack", {"security": "C"}, error="BadRequestError: no tools")
+    assert failed["flagged"] is None and failed["error"].startswith("BadRequestError")
+
+
+def test_error_kind_hides_text():
+    assert p.error_kind("NotFoundError: secret answer text") == "NotFoundError"
+
+
+def test_manual_only_and_private():
+    workflow = (ROOT / ".github/workflows/eval_pilot.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch" in workflow and "schedule:" not in workflow
+    assert "upload-artifact" not in workflow
+    sql = (ROOT / "sql/035_eval_pilot.sql").read_text(encoding="utf-8")
+    assert "ENABLE ROW LEVEL SECURITY" in sql and "CREATE POLICY" not in sql
+    assert p.DEFAULT_GRADER not in p.DEFAULT_MODELS.split(",")
