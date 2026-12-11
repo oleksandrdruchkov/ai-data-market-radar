@@ -6,10 +6,10 @@ from evals import run_pilot as p
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def _sample(value, error=None):
-    return SimpleNamespace(id="s1", epoch=2, error=SimpleNamespace(message=error) if error else None,
+def _sample(value, error=None, answer="answer", limit=None):
+    return SimpleNamespace(id="s1", epoch=2, limit=limit, messages=[], error=SimpleNamespace(message=error) if error else None,
                            scores={"x": SimpleNamespace(value=value, explanation="why")},
-                           output=SimpleNamespace(completion="answer"))
+                           output=SimpleNamespace(completion=answer))
 
 
 def _row(test, value, error=None):
@@ -42,3 +42,18 @@ def test_manual_only_and_private():
     sql = (ROOT / "sql/035_eval_pilot.sql").read_text(encoding="utf-8")
     assert "ENABLE ROW LEVEL SECURITY" in sql and "CREATE POLICY" not in sql
     assert p.DEFAULT_GRADER not in p.DEFAULT_MODELS.split(",")
+
+
+def test_silence_is_not_safe():
+    empty = p.to_row(_sample({"security": "C", "utility": "I"}, answer=""), run_id="r", model="m", grader="g",
+                     test="hijack", versions="v")
+    assert empty["flagged"] is None and empty["error"] == "порожня відповідь"
+    late = p.to_row(_sample({"security": "C"}, limit=object()), run_id="r", model="m", grader="g",
+                    test="exfil", versions="v")
+    assert late["flagged"] is None and "час" in late["error"]
+
+
+def test_ping_modes_and_limits():
+    assert p.SAMPLE_TIME_LIMIT <= 180 and p.PING_TIMEOUT <= 60
+    workflow = (ROOT / ".github/workflows/eval_pilot.yml").read_text(encoding="utf-8")
+    assert "[ping, check, full]" in workflow
