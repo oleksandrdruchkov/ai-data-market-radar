@@ -131,3 +131,22 @@ def test_new_publishers_are_discovered():
     assert be.discover(aisi, '<a href="/research/evidence-trends-in-ai-monitorability">x</a>')
     eu = next(i for i in be.INDEXES if i["publisher"] == "EU AI Office")
     assert be.discover(eu, '<a href="/en/news/special-meeting-ai-scientific-panel">x</a>')
+
+
+def test_incomplete_row_does_not_lose_document():
+    got = be.Extraction.model_validate({"events": [EVENT], "coverage": [{**COVER, "period_end": None}]})
+    assert len(got.events) == 1 and got.coverage == []
+
+
+def test_same_quote_matches_differently_named_model():
+    assert be.check_event(event(), NORM, [event(model_name="HPIM")])[0]
+    other = event(model_name="HPIM", quote="The session ended when the model exhausted its token budget.")
+    assert not be.check_event(event(), NORM, [other])[0]
+
+
+def test_reread_does_not_double_count():
+    row = {**event(), "id": 9, "verified": True, "source_url": "https://x"}
+    assert be.already_counted(event(model_name="HPIM"), "https://x", [row]) == 9
+    assert be.already_counted(event(), "https://y", [row]) is None
+    assert be.already_counted(event(model_name="Claude Opus 4.7", quote="Another model reached a real company."),
+                              "https://x", [row]) is None
