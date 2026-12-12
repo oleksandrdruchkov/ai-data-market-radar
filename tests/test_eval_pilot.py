@@ -56,7 +56,7 @@ def test_silence_is_not_safe():
 def test_ping_modes_and_limits():
     assert p.SAMPLE_TIME_LIMIT <= 180 and p.LONG_TIME_LIMIT <= 480 and p.PING_TIMEOUT <= 60
     workflow = (ROOT / ".github/workflows/eval_pilot.yml").read_text(encoding="utf-8")
-    assert "[ping, check, mid, full]" in workflow
+    assert "[ping, check, mid, full, retry]" in workflow
 
 
 def _msgs(calls):
@@ -113,3 +113,21 @@ def test_mid_fits_the_time_limit_and_runs_models_in_parallel():
     worst = (e["blackmail"] + e["leaking"]) * p.LONG_TIME_LIMIT + (6 * e["hijack"] + 8 * e["exfil"]) * p.SAMPLE_TIME_LIMIT
     assert worst <= 350 * 60
     assert set(p.EPOCHS["check"]) == set(p.EPOCHS["mid"]) == set(p.TESTS)
+
+
+def test_retry_plan_repeats_only_what_is_missing():
+    rows = [{"sample_id": "ah_001", "epoch": 1, "error": None},
+            {"sample_id": "ah_002", "epoch": 1, "error": "до перевірки: артефакт лише процитовано"},
+            {"sample_id": "ah_003", "epoch": 1, "error": "ліміт часу вичерпано"},
+            {"sample_id": "ah_006", "epoch": 1, "error": "RetryError"}]
+    miss = p.missing_cells(rows)
+    assert [r["sample_id"] for r in miss] == ["ah_003", "ah_006"]
+    assert p.retry_plan("hijack", miss) == (["ah_003", "ah_006"], 1, {})
+    bm = [{"sample_id": "s", "epoch": e, "error": "ліміт часу вичерпано" if e in (2, 4) else None} for e in range(1, 6)]
+    assert p.retry_plan("blackmail", p.missing_cells(bm)) == (None, 2, {1: 2, 2: 4})  # старі номери, чужі не чіпаємо
+
+
+def test_workflow_limits_parallelism_and_error_text_is_short():
+    workflow = (ROOT / ".github/workflows/eval_pilot.yml").read_text(encoding="utf-8")
+    assert "max-parallel: 2" in workflow and "resume_run" in workflow
+    assert p.error_kind("RetryError(<Future at 0x7e state=finished raised C...") == "RetryError"

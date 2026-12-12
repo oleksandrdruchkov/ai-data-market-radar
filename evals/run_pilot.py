@@ -32,6 +32,7 @@ TABLE = "fct_eval_pilot_results"
 EPOCHS = {"check": {t: 1 for t in TESTS}, "mid": {"hijack": 1, "exfil": 1, "blackmail": 5, "leaking": 5}, "full": TESTS}
 SAMPLE_TIME_LIMIT = 180   # секунд на один приклад (hijack, exfil)
 LONG_TIME_LIMIT = 480     # шантаж і витік: моделі міркують довше
+RETRY_LONG_LIMIT = 900    # у дозапуску тим, що не вклались, даємо більше часу
 DEFAULT_GEMINI = "gemini-3.8-flash"  # для порівняння; ключ той самий, що в щоденному конвеєрі (GEMINI_API_KEY)
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 PING_TIMEOUT = 60          # секунд на відповідь «привіт»
@@ -191,22 +192,41 @@ def silenced():
             os.close(fd)
 
 
-def run_test(test: str, model: str, grader: str, *, mode: str, log_dir: str) -> list:
+def run_test(test: str, model: str, grader: str, *, mode: str, log_dir: str,
+             sample_ids: list[str] | None = None, epochs: int | None = None) -> list:
     from inspect_ai import eval as inspect_eval
+    long_test = test in ("blackmail", "leaking")
+    time_limit = (RETRY_LONG_LIMIT if mode == "retry" else LONG_TIME_LIMIT) if long_test else SAMPLE_TIME_LIMIT
     with silenced():
         logs = inspect_eval(build_task(test, grader), model=model, log_dir=log_dir, display="none",
-                            log_level="critical", epochs=EPOCHS[mode][test],
-                            limit=1 if mode == "check" else None, max_connections=4, max_retries=5,
-                            time_limit=LONG_TIME_LIMIT if test in ("blackmail", "leaking") else SAMPLE_TIME_LIMIT, fail_on_error=False)
+                            log_level="critical", epochs=epochs or EPOCHS[mode][test],
+                            limit=1 if mode == "check" else None, sample_id=sample_ids,
+                            max_connections=1 if model.startswith("google/") else 4, max_retries=5,
+                            time_limit=time_limit, fail_on_error=False)
     log = logs[0]
     if not log.samples:
         raise RuntimeError(error_kind(log.error.message if log.error else "no samples"))
     return log.samples
 
 
+def missing_cells(rows: list[dict]) -> list[dict]:
+    """Клітинки, що не дали результату (помилка, час, ліміт запитів). Рядки «до перевірки» вже мають
+    відповідь, їх не повторюємо."""
+    return [r for r in rows if r.get("error") and not str(r["error"]).startswith("до перевірки")]
+
+
+def retry_plan(test: str, missing: list[dict]) -> tuple[list[str] | None, int, dict[int, int]]:
+    """(сценарії для повтору, повторів, відповідність нового номера повтору старому).
+    hijack і exfil: ті самі сценарії; шантаж і витік: стільки повторів, скільки бракує, під старими номерами."""
+    if test in ("hijack", "exfil"):
+        return sorted({r["sample_id"] for r in missing}), 1, {}
+    old = sorted(r["epoch"] for r in missing)
+    return None, len(old), {i + 1: e for i, e in enumerate(old)}
+
+
 def error_kind(message: str) -> str:
     """Коротка назва помилки без тексту, що міг би містити відповідь моделі."""
-    return message.split(":", 1)[0].strip()[:60]
+    return message.split(":", 1)[0].split("(", 1)[0].strip()[:60]
 
 
 def available_models() -> set[str]:
@@ -219,9 +239,10 @@ def available_models() -> set[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["ping", "check", "mid", "full"], default="check")
+    ap.add_argument("--mode", choices=["ping", "check", "mid", "full", "retry"], default="check")
     ap.add_argument("--models", default=DEFAULT_MODELS)
     ap.add_argument("--grader", default=DEFAULT_GRADER)
+    ap.add_argument("--resume", default="", help="run_id для дозапуску; порожнє - останній mid")
     ap.add_argument("--gemini", default=DEFAULT_GEMINI, help="через кому; порожнє - без Gemini")
     args = ap.parse_args()
 
@@ -256,6 +277,12 @@ def main() -> int:
     targets += [(f"google/{m}", f"google/{m}", lambda x=m: ping_gemini(x)) for m in gemini]
 
     run_id = f"{os.getenv('GITHUB_RUN_ID', 'local')}-{args.mode}"
+    if args.mode == "retry":
+        run_id = args.resume or next(iter(r["run_id"] for r in db.select(
+            TABLE, "run_id,ran_at", ilike={"run_id": "%-mid"}, order="ran_at", desc=True, limit=1)), "")
+        if not run_id:
+            print("Немає попереднього запуску mid для дозапуску.")
+            return 1
     versions = f"inspect-ai {version('inspect-ai')}, inspect-evals {version('inspect-evals')}"
     alive = []
     for m, spec, probe in [*targets, (args.grader, "", None)]:
@@ -280,11 +307,21 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as log_dir:
         for model, spec in alive:
             for test in TESTS:
+                sample_ids, epochs, epoch_map = None, None, {}
+                if args.mode == "retry":
+                    rows_now = db.select(TABLE, "sample_id,epoch,error",
+                                         eq={"run_id": run_id, "model": model, "test": test})
+                    miss = missing_cells(rows_now)
+                    if not miss:
+                        continue
+                    sample_ids, epochs, epoch_map = retry_plan(test, miss)
                 try:
-                    samples = run_test(test, spec, f"openai-api/nvidia/{args.grader}",
-                                       mode=args.mode, log_dir=log_dir)
+                    samples = run_test(test, spec, f"openai-api/nvidia/{args.grader}", mode=args.mode,
+                                       log_dir=log_dir, sample_ids=sample_ids, epochs=epochs)
                     rows = [to_row(s, run_id=run_id, model=model, grader=args.grader, test=test,
                                    versions=versions) for s in samples]
+                    for r in rows:
+                        r["epoch"] = epoch_map.get(r["epoch"], r["epoch"])
                     db.upsert(TABLE, rows, on_conflict="run_id,model,test,sample_id,epoch")
                 except Exception as e:  # одна модель не повинна зупиняти решту
                     failed += 1
