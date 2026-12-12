@@ -76,6 +76,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python -m collectors.epoch_horizons
 
+      - name: Remote Labor Index + open-weight lag (Epoch; sql/036)
+        if: ${{ !cancelled() }}
+        run: python -m collectors.epoch_extra
+
       - name: System cards - leaders' actions beyond bounds (auto-verified)
         if: ${{ !cancelled() }}
         run: python -m collectors.system_cards

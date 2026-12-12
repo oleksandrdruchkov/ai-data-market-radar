@@ -1,6 +1,6 @@
 # Каркас збирачів і міграції бази
 
-Перелік міграцій нижче доповнено до 034 (2026-12-10). Решта - нотатки переходу на спільний каркас.
+Перелік міграцій нижче доповнено до 036 (2026-12-12). Решта - нотатки переходу на спільний каркас.
 
 ## Перехід на спільний каркас збирачів
 
@@ -44,6 +44,7 @@ sql/031_vacancy_counts.sql              скільки вакансій за г�
 sql/032_metr_combined.sql               виміри METR T50 на об'єднаному наборі (T50_combined)
 sql/033_oversight_and_events.sql        покриття наглядом і журнал подій виходу за межі
 sql/034_boundary_events_auto.sql        автопідтвердження подій і покриття (collectors/boundary_events.py)
+sql/036_epoch_rli_open_lag.sql          Remote Labor Index і відставання відкритих моделей (Epoch)
 collectors/system_cards.py              збирач карток Anthropic / OpenAI
 collectors/_card_verify.py              механічна перевірка (цитати, числа, друга модель) - без моделі
 metrics/autonomy.py                     розрахунок показників у fct_metric_values
