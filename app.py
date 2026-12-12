@@ -409,7 +409,7 @@ total_skills = int(filtered_skills["vacancy_count"].sum()) if not filtered_skill
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
-from metrics.oversight_view import coverage_lines, event_lines
+from metrics.oversight_view import blocked_review, coverage_lines, event_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
 
@@ -1264,12 +1264,21 @@ else:
         font=dict(color="#0f172a", size=10, family="-apple-system, BlinkMacSystemFont, Segoe UI"),
         hoverlabel=dict(bgcolor="#ffffff", font_size=11, align="left"),
     )
+    events, coverage = load_oversight()
+    # перегляд заблокованих дій людиною: окремим підписом на колі, не сегментом (вони не виконані)
+    blocked = None if is_past_period else blocked_review(coverage, is_en)
+    if blocked:
+        label = "🛑 " + blocked[0].replace(", ", ",<br>", 1)      # два рядки - щоб влізло на телефоні
+        fig_circ.add_annotation(text=label, x=0.5, y=0, xref="paper", yref="paper", yanchor="top",
+                                yshift=-8, showarrow=False, font=dict(size=11, color="#0f172a"))
+        fig_circ.update_layout(height=390, margin=dict(l=20, r=20, t=50, b=70))
     show_chart(fig_circ)
+    if blocked:
+        st.caption(blocked[1])
 
     for lab in missing_labs(df_lead_models["lab"]):
         st.markdown(f"**{missing_note(lab, is_en)}**")
 
-    events, coverage = load_oversight()
     head, event_rows = event_lines(events, is_en)
     cover_rows = coverage_lines(coverage, is_en)
     if head:
