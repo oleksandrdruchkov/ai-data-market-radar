@@ -1561,26 +1561,23 @@ if _eval:
     st.markdown(eval_view.headline(_eval, is_en))
     _cats = eval_view.CATS
     _lab = lambda c: eval_view.LABELS[c][0 if is_en else 1]
-    fig_ev = go.Figure(go.Pie(
-        labels=[_lab(c) for c in _cats], values=[_eval["total"][c] for c in _cats], hole=0.55, sort=False,
-        marker=dict(colors=[eval_view.COLORS[c] for c in _cats], line=dict(color="#ffffff", width=1)),
-        texttemplate="%{value}", textposition="inside", insidetextfont=dict(color="#0f172a", size=12),
-        hovertemplate="%{label}: %{value} (%{percent})<extra></extra>", showlegend=True))
-    fig_ev.update_layout(height=320, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-                         margin=dict(l=10, r=10, t=10, b=10),
-                         legend=dict(orientation="h", y=-0.05, font=dict(size=10, color="#0f172a")),
-                         font=dict(color="#0f172a", size=10))
+    _pts, _blocks, _rows_total = eval_view.waffle(_eval, is_en)
+    fig_ev = go.Figure()
+    for c in _cats:                                   # один квадрат - один запуск
+        fig_ev.add_trace(go.Scatter(
+            x=_pts[c][0], y=_pts[c][1], mode="markers", name=_lab(c),
+            marker=dict(symbol="square", size=13, color=eval_view.COLORS[c], line=dict(color="#ffffff", width=1)),
+            hovertemplate=_lab(c) + "<extra></extra>"))
+    fig_ev.update_layout(
+        height=int(30 + 17 * _rows_total + 60), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+        margin=dict(l=10, r=10, t=10, b=10), font=dict(color="#0f172a", size=10),
+        legend=dict(orientation="h", y=-0.01, yanchor="top", font=dict(size=10, color="#0f172a")),
+        xaxis=dict(visible=False, range=[-0.7, 19.7], fixedrange=True),
+        yaxis=dict(visible=False, autorange="reversed", fixedrange=True))
+    for _y, _text in _blocks:                         # підпис над блоком: уся ширина - квадратам
+        fig_ev.add_annotation(x=-0.7, y=_y, xref="x", yref="y", text=_text, showarrow=False,
+                              xanchor="left", yanchor="middle", font=dict(size=11, color="#0f172a"))
     show_chart(fig_ev)
-    _rows = eval_view.test_rows(_eval, is_en)
-    fig_t = go.Figure()
-    for c in _cats:
-        fig_t.add_trace(go.Bar(y=[n for n, _ in _rows], x=[v[c] for _, v in _rows], name=_lab(c), orientation="h",
-                               marker_color=eval_view.COLORS[c], hovertemplate="%{y}: %{x}<extra>" + _lab(c) + "</extra>"))
-    fig_t.update_layout(barmode="stack", height=260, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-                        margin=dict(l=10, r=10, t=10, b=10), showlegend=False,
-                        yaxis=dict(autorange="reversed"), xaxis=dict(title="runs" if is_en else "запусків"),
-                        font=dict(color="#0f172a", size=10))
-    show_chart(fig_t)
     for _line in eval_view.notes(_eval, is_en):
         st.caption(_line)
 
