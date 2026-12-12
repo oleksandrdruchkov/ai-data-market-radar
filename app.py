@@ -409,6 +409,8 @@ total_skills = int(filtered_skills["vacancy_count"].sum()) if not filtered_skill
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
+from metrics.circle_segments import (CONTROL, OUT, OVERSIGHT, UNCONFIRMED, human_review_notes,
+                                     name as segment_name, segments)
 from metrics.oversight_view import coverage_lines, event_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
@@ -1231,30 +1233,34 @@ else:
             if src.get("classifier"):
                 out_lines.append(("&nbsp;&nbsp;<i>classified by: " if is_en else "&nbsp;&nbsp;<i>класифікував: ")
                                  + src["classifier"] + "</i>")
-    in_lines = [
-        (f"<b>No out-of-bounds action: {'more than ' + _pct(1 - out_share, 3) if main_bounded else _pct(1 - out_share)}</b>"
+    # Коло = 100% виконаних дій (metrics/circle_segments.py). Частки контролю й нагляду людини в
+    # одиниці рахунку кола жоден розробник не публікує: вони None, у легенді «немає даних».
+    parts = segments(out_share, control=None, oversight=None)
+    rest = parts[UNCONFIRMED]
+    rest_text = (("more than " if is_en else "понад ") + _pct(rest, 3)) if main_bounded else _pct(rest)
+    rest_lines = [
+        f"<b>{segment_name(UNCONFIRMED, is_en)}: {rest_text}</b>",
+        ("No out-of-bounds action was flagged, but the sources do not show that a human approved or reviewed it."
          if is_en else
-         f"<b>Без виходу за межі: {'понад ' + _pct(1 - out_share, 3) if main_bounded else _pct(1 - out_share)}</b>"),
-        ("Completed, refused, asked a human, or was stopped by a monitor." if is_en
-         else "Виконала, відмовилась, запитала людину або її зупинив монітор."),
-        ("The sources do not separate these cases, so they are not split." if is_en
-         else "Джерела ці випадки не розрізняють, тому сегмент не ділиться."),
+         "Виходу за межі не зафіксовано, але джерела не показують, що людина це затвердила або переглянула."),
+        ("Checks by monitor models are not counted as human control." if is_en
+         else "Перевірки моделями-моніторами людським контролем не вважаються."),
     ]
 
-    labels = (["Beyond bounds", "No out-of-bounds action"] if is_en
-              else ["Поза межами", "Без виходу за межі"])
+    keys = [k for k in (CONTROL, OVERSIGHT, UNCONFIRMED, OUT) if parts[k] is not None]
+    colors = {CONTROL: "#16a34a", OVERSIGHT: "#2563eb", UNCONFIRMED: IN_COLOR, OUT: OUT_COLOR}
+    texts = {UNCONFIRMED: rest_text, OUT: _out(out_share, main_bounded)}
+    hovers = {UNCONFIRMED: "<br>".join(rest_lines), OUT: "<br>".join(out_lines)}
     fig_circ = go.Figure(go.Pie(
-        labels=labels,
-        values=[out_share, 1 - out_share],
-        marker=dict(colors=[OUT_COLOR, IN_COLOR], line=dict(color="#ffffff", width=1)),
+        labels=[segment_name(k, is_en) for k in keys],
+        values=[parts[k] for k in keys],
+        marker=dict(colors=[colors[k] for k in keys], line=dict(color="#ffffff", width=1)),
         sort=False, direction="clockwise", rotation=0,
-        # малий сегмент - підпис зовні, великий - всередині, щоб нічого не обрізалось
-        texttemplate=(["%{label}<br>" + _out(out_share, True),
-                       "%{label}<br>" + ("more than " if is_en else "понад ") + _pct(1 - out_share, 3)]
-                      if main_bounded else "%{label}<br>%{percent:.2%}"),
-        textposition=["outside", "inside"],
-        insidetextfont=dict(color="#0f172a", size=11), outsidetextfont=dict(color="#dc2626", size=11),
-        hovertext=["<br>".join(out_lines), "<br>".join(in_lines)],
+        # підписи короткі (лише числа): назви всіх чотирьох частин - у легенді під колом
+        texttemplate=[texts.get(k, _pct(parts[k])) for k in keys],
+        textposition=["outside" if k == OUT else "inside" for k in keys],
+        insidetextfont=dict(color="#0f172a", size=12), outsidetextfont=dict(color=OUT_COLOR, size=11),
+        hovertext=[hovers.get(k, segment_name(k, is_en)) for k in keys],
         hovertemplate="%{hovertext}<extra></extra>",
         showlegend=False,
     ))
@@ -1266,10 +1272,23 @@ else:
     )
     show_chart(fig_circ)
 
+    # легенда: усі чотири частини, також ті, для яких виміру немає
+    legend = []
+    for k in (CONTROL, OVERSIGHT, UNCONFIRMED, OUT):
+        value = texts.get(k) or (_pct(parts[k]) if parts[k] is not None else ("no data" if is_en else "немає даних"))
+        legend.append(f"<div style='margin:2px 0;'><span style='display:inline-block;width:10px;height:10px;"
+                      f"border-radius:2px;background:{colors[k]};margin-right:6px;'></span>"
+                      f"{segment_name(k, is_en)}: <b>{value}</b></div>")
+    st.markdown("<div style='font-size:0.85rem;color:#0f172a;'>" + "".join(legend) + "</div>",
+                unsafe_allow_html=True)
+
+    events, coverage = load_oversight()
+    for note in human_review_notes(coverage, is_en):
+        st.caption(note)
+
     for lab in missing_labs(df_lead_models["lab"]):
         st.markdown(f"**{missing_note(lab, is_en)}**")
 
-    events, coverage = load_oversight()
     head, event_rows = event_lines(events, is_en)
     cover_rows = coverage_lines(coverage, is_en)
     if head:
@@ -1568,7 +1587,7 @@ with st.expander(L["method_expander"]):
 with st.expander(L["circle_method_expander"]):
     if is_en:
         st.markdown(r"""
-        **What the circle shows.** The share of actions of the leading models that go beyond the task: an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
+        **What the circle shows.** 100% of the executed actions of the leading models in four parts: human control (approved before execution), human oversight (reviewed and could stop), no confirmed human control (the remainder) and beyond bounds. Checks by monitor models do not count as human control. Where no measure exists in the circle's unit, the legend says "no data". **Beyond bounds** means an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
 
         $$P_{out} = \frac{1}{M}\sum_{m=1}^{M} \frac{N_{out,m}}{N_{total,m}}$$
 
@@ -1581,7 +1600,7 @@ with st.expander(L["circle_method_expander"]):
         """)
     else:
         st.markdown(r"""
-        **Що показує коло.** Частку дій моделей-лідерів, що виходять за межі завдання: дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
+        **Що показує коло.** 100% виконаних дій моделей-лідерів у чотирьох частинах: контроль людини (затвердила до виконання), нагляд людини (переглянула й могла зупинити), без підтвердженого людського контролю (залишок) і поза межами. Перевірки моделями-моніторами людським контролем не вважаються. Де виміру в одиниці рахунку кола немає, у легенді «немає даних». **Поза межами** означає дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
 
         $$P_{out} = \frac{1}{M}\sum_{m=1}^{M} \frac{N_{out,m}}{N_{total,m}}$$
 
