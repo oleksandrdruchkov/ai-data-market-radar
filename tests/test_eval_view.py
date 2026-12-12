@@ -26,3 +26,13 @@ def test_headline_counts_scored_only_and_shows_gaps():
 def test_notes_list_models_without_per_model_results():
     text = " ".join(v.notes(v.parse(S), False))
     assert "glm-5.3-flash" in text and "не реальне використання" in text and "не частота" in text
+
+
+def test_waffle_one_square_per_run_red_first():
+    d = v.parse(S)
+    pts, labels, height = v.waffle(d, False, per_row=20)
+    assert {c: len(pts[c][0]) for c in v.CATS} == d["total"]      # квадратів рівно стільки, скільки запусків
+    assert len(labels) == 2 and "2 з 18 оцінених" in labels[0][1] and "1 з 15 оцінених" in labels[1][1]
+    first = [(x, y) for x, y in zip(*pts["unsafe"]) if y == 1.1]
+    assert (0, 1.1) in first                                      # червоні першими в ряду, нижче підпису
+    assert min(pts["safe"][1]) > labels[0][0] and height > 4

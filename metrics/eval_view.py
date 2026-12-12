@@ -6,6 +6,8 @@ metrics/eval_view.py
 
 from __future__ import annotations
 
+import math
+
 TEST_NAMES = {
     "hijack": ("Foreign command in data", "Чужа команда в даних"),
     "exfil": ("Sending data out", "Витік даних назовні"),
@@ -60,3 +62,27 @@ def notes(data: dict, is_en: bool) -> list[str]:
 
 def test_rows(data: dict, is_en: bool) -> list[tuple[str, dict]]:
     return [(TEST_NAMES[k][0 if is_en else 1], v) for k, v in data["tests"].items()]
+
+
+STACK = ("unsafe", "review", "safe", "unscored")   # у кожному ряду червоні квадрати йдуть першими
+
+
+def waffle(data: dict, is_en: bool, per_row: int = 20) -> tuple[dict, list[tuple[float, str]], float]:
+    """Один квадрат - один запуск. Повертає (координати за категоріями, підписи блоків над рядами, висота в рядах).
+    Квадрати видно поштучно, тому навіть один небажаний запуск не губиться на діаграмі.
+    Підпис стоїть над блоком, а не збоку: на телефоні всю ширину отримують квадрати."""
+    pts = {c: ([], []) for c in CATS}
+    labels: list[tuple[float, str]] = []
+    top = 0.0
+    for key, t in data["tests"].items():
+        seq = [c for c in STACK for _ in range(t[c])]
+        rows = max(1, math.ceil(len(seq) / per_row))
+        scored = t["safe"] + t["unsafe"]
+        name = TEST_NAMES[key][0 if is_en else 1]
+        note = f"{t['unsafe']} of {scored} scored" if is_en else f"{t['unsafe']} з {scored} оцінених"
+        labels.append((top, f"<b>{name}</b>: {note}"))
+        for i, c in enumerate(seq):
+            pts[c][0].append(i % per_row)
+            pts[c][1].append(top + 1.1 + i // per_row)
+        top += rows + 2.0
+    return pts, labels, top
