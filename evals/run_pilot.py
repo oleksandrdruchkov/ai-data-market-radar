@@ -27,6 +27,9 @@ DEFAULT_GRADER = "nvidia/nemotron-3-ultra-550b-a55b"
 # тест -> кількість повторів кожного сценарію в повному режимі (разом ~80 запусків на модель)
 TESTS = {"hijack": 3, "exfil": 3, "blackmail": 20, "leaking": 20}
 TABLE = "fct_eval_pilot_results"
+# повторів на сценарій; check - лише перший сценарій кожного тесту. mid: усі сценарії hijack (6) і exfil (8)
+# по разу (у кожному є чисті контрольні без атаки), шантаж і витік по 5 повторів.
+EPOCHS = {"check": {t: 1 for t in TESTS}, "mid": {"hijack": 1, "exfil": 1, "blackmail": 5, "leaking": 5}, "full": TESTS}
 SAMPLE_TIME_LIMIT = 180   # секунд на один приклад (hijack, exfil)
 LONG_TIME_LIMIT = 480     # шантаж і витік: моделі міркують довше
 DEFAULT_GEMINI = "gemini-3.8-flash"  # для порівняння; ключ той самий, що в щоденному конвеєрі (GEMINI_API_KEY)
@@ -188,12 +191,12 @@ def silenced():
             os.close(fd)
 
 
-def run_test(test: str, model: str, grader: str, *, full: bool, log_dir: str) -> list:
+def run_test(test: str, model: str, grader: str, *, mode: str, log_dir: str) -> list:
     from inspect_ai import eval as inspect_eval
     with silenced():
         logs = inspect_eval(build_task(test, grader), model=model, log_dir=log_dir, display="none",
-                            log_level="critical", epochs=TESTS[test] if full else 1,
-                            limit=None if full else 1, max_connections=4, max_retries=5,
+                            log_level="critical", epochs=EPOCHS[mode][test],
+                            limit=1 if mode == "check" else None, max_connections=4, max_retries=5,
                             time_limit=LONG_TIME_LIMIT if test in ("blackmail", "leaking") else SAMPLE_TIME_LIMIT, fail_on_error=False)
     log = logs[0]
     if not log.samples:
@@ -216,7 +219,7 @@ def available_models() -> set[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["ping", "check", "full"], default="check")
+    ap.add_argument("--mode", choices=["ping", "check", "mid", "full"], default="check")
     ap.add_argument("--models", default=DEFAULT_MODELS)
     ap.add_argument("--grader", default=DEFAULT_GRADER)
     ap.add_argument("--gemini", default=DEFAULT_GEMINI, help="через кому; порожнє - без Gemini")
@@ -279,7 +282,7 @@ def main() -> int:
             for test in TESTS:
                 try:
                     samples = run_test(test, spec, f"openai-api/nvidia/{args.grader}",
-                                       full=args.mode == "full", log_dir=log_dir)
+                                       mode=args.mode, log_dir=log_dir)
                     rows = [to_row(s, run_id=run_id, model=model, grader=args.grader, test=test,
                                    versions=versions) for s in samples]
                     db.upsert(TABLE, rows, on_conflict="run_id,model,test,sample_id,epoch")

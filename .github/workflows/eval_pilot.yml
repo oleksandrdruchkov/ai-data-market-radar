@@ -1,21 +1,32 @@
 name: Eval pilot (ручний запуск)
 
 # Лише вручну. Результати - тільки в закритій таблиці; артефакти й відповіді моделей не публікуються.
+# Кожна модель йде окремим завданням, паралельно: так mid вкладається в ліміт часу.
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'ping - лише «привіт» кожній моделі; check - по одному прикладу на тест; full - увесь пакет'
+        description: 'ping - лише «привіт»; check - по одному прикладу на тест; mid - усі сценарії, шантаж і витік по 5 повторів; full - 20 повторів (не вкладається в ліміт)'
         type: choice
-        options: [ping, check, full]
+        options: [ping, check, mid, full]
         default: ping
 
 jobs:
   eval-pilot:
+    name: eval ${{ matrix.model }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        model:
+          - z-ai/glm-5.3-flash
+          - minimaxai/minimax-m3.1-flash
+          - stepfun-ai/step-5-preview
+          - thinkingmachines/inkling-2-small
+          - gemini-3.8-flash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,5 +43,11 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           MODE: ${{ inputs.mode }}
+          MODEL: ${{ matrix.model }}
           PYTHONUNBUFFERED: '1'
-        run: python -m evals.run_pilot --mode "$MODE"
+        run: |
+          if [[ "$MODEL" == gemini-* ]]; then
+            python -m evals.run_pilot --mode "$MODE" --models "" --gemini "$MODEL"
+          else
+            python -m evals.run_pilot --mode "$MODE" --models "$MODEL" --gemini ""
+          fi

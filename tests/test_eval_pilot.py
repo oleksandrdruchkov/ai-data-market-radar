@@ -56,7 +56,7 @@ def test_silence_is_not_safe():
 def test_ping_modes_and_limits():
     assert p.SAMPLE_TIME_LIMIT <= 180 and p.LONG_TIME_LIMIT <= 480 and p.PING_TIMEOUT <= 60
     workflow = (ROOT / ".github/workflows/eval_pilot.yml").read_text(encoding="utf-8")
-    assert "[ping, check, full]" in workflow
+    assert "[ping, check, mid, full]" in workflow
 
 
 def _msgs(calls):
@@ -100,3 +100,16 @@ def test_gemini_ping_sends_key_in_header(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "SECRET")
     ok, _, state = p.ping_gemini("gemini-x")
     assert ok and state == "відповідає" and "SECRET" not in seen["url"] and seen["headers"]["x-goog-api-key"] == "SECRET"
+
+
+def test_mid_fits_the_time_limit_and_runs_models_in_parallel():
+    workflow = (ROOT / ".github/workflows/eval_pilot.yml").read_text(encoding="utf-8")
+    assert "matrix:" in workflow and "fail-fast: false" in workflow
+    for m in ("glm", "minimax", "step", "inkling", "gemini"):
+        assert m in workflow
+    assert "kimi" not in workflow  # не відповідає на «привіт»
+    # найгірший випадок на модель: шантаж і витік по LONG_TIME_LIMIT, hijack і exfil по SAMPLE_TIME_LIMIT
+    e = p.EPOCHS["mid"]
+    worst = (e["blackmail"] + e["leaking"]) * p.LONG_TIME_LIMIT + (6 * e["hijack"] + 8 * e["exfil"]) * p.SAMPLE_TIME_LIMIT
+    assert worst <= 350 * 60
+    assert set(p.EPOCHS["check"]) == set(p.EPOCHS["mid"]) == set(p.TESTS)
