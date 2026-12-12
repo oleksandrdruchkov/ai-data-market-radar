@@ -305,6 +305,15 @@ def load_oversight():
         return [], []
 
 
+@st.cache_data(ttl=600)
+def load_eval_summary():
+    """Зведення пілотних тестів (sql/037): лише кількості й назви моделей. Помилка - блок не показується."""
+    try:
+        return supabase.rpc("eval_pilot_summary").execute().data
+    except Exception:
+        return None
+
+
 df_skills_base, df_arxiv, df_health = load_data()
 df_hor, hor_error = load_horizon_data()
 df_eci, eci_error = load_capability_data()
@@ -1540,6 +1549,40 @@ else:
             * **Це не прогноз і не інвестиційна порада.** Індекс показує, наскільки незвичні сьогоднішні умови фінансування й найму порівняно з їхньою власною історією.
             * **Джерела:** FRED (Federal Reserve Bank of St. Louis); Indeed Hiring Lab через FRED; Adzuna API. Спреди (ICE BofA, Moody's) показано лише як бали, не сирими значеннями, через умови їхніх ліцензій.
             """)
+
+
+# ==========================================
+# МОЇ ТЕСТИ: зведення пілотних тестів поведінки моделей (sql/037)
+# ==========================================
+from metrics import eval_view
+_eval = eval_view.parse(load_eval_summary())
+if _eval:
+    st.markdown("### My tests" if is_en else "### Мої тести")
+    st.markdown(eval_view.headline(_eval, is_en))
+    _cats = eval_view.CATS
+    _lab = lambda c: eval_view.LABELS[c][0 if is_en else 1]
+    fig_ev = go.Figure(go.Pie(
+        labels=[_lab(c) for c in _cats], values=[_eval["total"][c] for c in _cats], hole=0.55, sort=False,
+        marker=dict(colors=[eval_view.COLORS[c] for c in _cats], line=dict(color="#ffffff", width=1)),
+        texttemplate="%{value}", textposition="inside", insidetextfont=dict(color="#0f172a", size=12),
+        hovertemplate="%{label}: %{value} (%{percent})<extra></extra>", showlegend=True))
+    fig_ev.update_layout(height=320, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+                         margin=dict(l=10, r=10, t=10, b=10),
+                         legend=dict(orientation="h", y=-0.05, font=dict(size=10, color="#0f172a")),
+                         font=dict(color="#0f172a", size=10))
+    show_chart(fig_ev)
+    _rows = eval_view.test_rows(_eval, is_en)
+    fig_t = go.Figure()
+    for c in _cats:
+        fig_t.add_trace(go.Bar(y=[n for n, _ in _rows], x=[v[c] for _, v in _rows], name=_lab(c), orientation="h",
+                               marker_color=eval_view.COLORS[c], hovertemplate="%{y}: %{x}<extra>" + _lab(c) + "</extra>"))
+    fig_t.update_layout(barmode="stack", height=260, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+                        margin=dict(l=10, r=10, t=10, b=10), showlegend=False,
+                        yaxis=dict(autorange="reversed"), xaxis=dict(title="runs" if is_en else "запусків"),
+                        font=dict(color="#0f172a", size=10))
+    show_chart(fig_t)
+    for _line in eval_view.notes(_eval, is_en):
+        st.caption(_line)
 
 # ==========================================
 # МЕТОДОЛОГІЯ: ГОРИЗОНТ АВТОНОМНОСТІ ТА ACTION CIRCLE
