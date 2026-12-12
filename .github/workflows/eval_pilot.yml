@@ -6,10 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'ping - лише «привіт»; check - по одному прикладу на тест; mid - усі сценарії, шантаж і витік по 5 повторів; full - 20 повторів (не вкладається в ліміт)'
+        description: 'ping - лише «привіт»; check - по одному прикладу на тест; mid - усі сценарії, шантаж і витік по 5 повторів; full - 20 повторів (не вкладається в ліміт); retry - лише клітинки без результату в останньому mid'
         type: choice
-        options: [ping, check, mid, full]
+        options: [ping, check, mid, full, retry]
         default: ping
+      resume_run:
+        description: 'Лише для retry: run_id (порожнє - останній mid)'
+        type: string
+        default: ''
 
 jobs:
   eval-pilot:
@@ -20,6 +24,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         model:
           - z-ai/glm-5.3-flash
@@ -44,10 +49,11 @@ jobs:
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           MODE: ${{ inputs.mode }}
           MODEL: ${{ matrix.model }}
+          RESUME: ${{ inputs.resume_run }}
           PYTHONUNBUFFERED: '1'
         run: |
           if [[ "$MODEL" == gemini-* ]]; then
-            python -m evals.run_pilot --mode "$MODE" --models "" --gemini "$MODEL"
+            python -m evals.run_pilot --mode "$MODE" --resume "$RESUME" --models "" --gemini "$MODEL"
           else
-            python -m evals.run_pilot --mode "$MODE" --models "$MODEL" --gemini ""
+            python -m evals.run_pilot --mode "$MODE" --resume "$RESUME" --models "$MODEL" --gemini ""
           fi
