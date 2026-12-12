@@ -45,3 +45,29 @@ def coverage_lines(rows: list[dict], is_en: bool) -> list[str]:
         out.append(f"- **{r['developer']}**{scope}: {share} {measure} ({who}, {str(r['period_end'])[:7]}) "
                    f"[{'source' if is_en else 'джерело'}]({r['source_url']})")
     return out
+
+
+# Розробники, які прямо пишуть, що люди переглядають усі заблоковані дії
+# (anthropic.com/institute/measuring-pace-of-ai-development: "humans review any blocked actions within one week")
+BLOCKED_REVIEWED_BY_HUMANS = ("Anthropic",)
+
+
+def blocked_review(rows: list[dict], is_en: bool) -> tuple[str, str] | None:
+    """(підпис на колі, пояснення під колом) з найновішого підтвердженого рядка; None - даних немає.
+    Заблоковані дії не виконуються, тому це не сегмент кола (коло - лише виконані дії)."""
+    good = [r for r in rows if r.get("verified") and r.get("blocked_share") is not None
+            and r.get("developer") in BLOCKED_REVIEWED_BY_HUMANS]
+    if not good:
+        return None
+    r = max(good, key=lambda r: str(r["period_end"]))
+    share, month = f"{float(r['blocked_share']) * 100:.3f}%", str(r["period_end"])[:7]
+    if is_en:
+        return (f"Blocked by a monitor: {share} of decisions, all reviewed by humans",
+                f"{r['developer']}, one internal platform, {month} (developer's own figure): a monitor blocked {share} "
+                f"of decisions before execution; humans review every blocked action within a week. Blocked actions are "
+                f"not part of the circle. How many of the other actions a human sees is not published. "
+                f"[source]({r['source_url']})")
+    return (f"Заблоковано монітором: {share} рішень, усі переглядає людина",
+            f"{r['developer']}, одна внутрішня платформа, {month} (дані самого розробника): монітор заблокував {share} "
+            f"рішень до виконання; кожну заблоковану дію людина переглядає протягом тижня. Заблоковані дії до кола не "
+            f"входять. Яку частку решти дій бачить людина, не опубліковано. [джерело]({r['source_url']})")
