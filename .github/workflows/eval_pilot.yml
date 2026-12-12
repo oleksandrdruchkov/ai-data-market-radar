@@ -74,7 +74,6 @@ jobs:
           - openrouter:anthropic/claude-haiku-5.5
           - openrouter:openai/gpt-6-luna
           - groq:openai/gpt-oss-120b
-          - groq:llama-3.3-70b-versatile
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

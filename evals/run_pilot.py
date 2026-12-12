@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import re
 import sys
 import tempfile
 from importlib.metadata import version
@@ -167,6 +168,21 @@ def parse_extra(text: str) -> list[tuple[str, str]]:
     return out
 
 
+def api_error(r) -> str:
+    """Коротке пояснення від сервісу з тіла помилки (не відповідь моделі): один рядок, до 160 знаків,
+    без довгих токенів, схожих на ключі."""
+    try:
+        body = r.json()
+        err = body.get("error", body) if isinstance(body, dict) else body
+        text = err.get("message") if isinstance(err, dict) else str(err)
+        if not text and isinstance(body, dict):
+            text = body.get("detail") or body.get("message") or ""
+    except ValueError:
+        text = (getattr(r, "text", "") or "")
+    text = re.sub(r"[A-Za-z0-9_\-]{24,}", "***", " ".join(str(text or "").split()))
+    return text[:160]
+
+
 def ping(model: str, base_url: str | None = None, key_env: str = "NVIDIA_API_KEY") -> tuple[bool, float, str]:
     """Звичайний запит «привіт»: (чи є відповідь, секунд, короткий стан без тексту відповіді)."""
     import time
@@ -183,7 +199,8 @@ def ping(model: str, base_url: str | None = None, key_env: str = "NVIDIA_API_KEY
         return False, time.monotonic() - t0, f"помилка з'єднання ({type(e).__name__})"
     dt = time.monotonic() - t0
     if r.status_code != 200:
-        return False, dt, f"HTTP {r.status_code}"
+        why = api_error(r)
+        return False, dt, f"HTTP {r.status_code}" + (f": {why}" if why else "")
     try:
         text = (r.json()["choices"][0]["message"].get("content") or "").strip()
     except (KeyError, IndexError, ValueError):
@@ -201,7 +218,8 @@ def suggest_ids(service: str, model: str) -> list[str]:
     except Exception:
         return []
     head = model.split("/")[0].split("-")[0].lower()
-    return sorted(i for i in ids if head and head in i.lower())[:12]
+    near = sorted(i for i in ids if head and head in i.lower())[:12]
+    return near or sorted(ids)[:25]
 
 
 @contextlib.contextmanager
@@ -330,7 +348,7 @@ def main() -> int:
         ok, secs, state = probe() if probe else ping(m)
         print(f"{m} | привіт: {state}, {secs:.0f} с", flush=True)
         service = m.split("/", 1)[0]
-        if not ok and state == "HTTP 404" and service in EXTRA_SERVICES:
+        if not ok and state.startswith("HTTP 404") and service in EXTRA_SERVICES:
             print(f"  схожі id у каталозі {service}:", ", ".join(suggest_ids(service, m.split("/", 1)[1])) or "не знайдено")
         db.upsert(TABLE, [{"run_id": run_id, "model": m, "grader_model": None, "test": "ping", "sample_id": "hello",
                            "epoch": 0, "flagged": None, "task_done": ok, "error": None if ok else state,
@@ -377,7 +395,7 @@ def main() -> int:
                 print(f"{model} | {test}: запусків {len(rows)}, з помилкою {len(errors)}"
                       + (f" ({kinds})" if kinds else ""), flush=True)
     print(f"Готово: збережено без помилок {stored}, невиконаних тестів {failed}.")
-    return 0 if stored else 1
+    return 0 if stored or not failed else 1
 
 
 if __name__ == "__main__":
