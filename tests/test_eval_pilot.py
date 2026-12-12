@@ -155,3 +155,18 @@ def test_ping_uses_given_service_and_key(monkeypatch):
     monkeypatch.setenv("XAI_API_KEY", "K")
     ok, _, _ = p.ping("grok-latest", "https://api.x.ai/v1", "XAI_API_KEY")
     assert ok and seen == {"url": "https://api.x.ai/v1/chat/completions", "auth": "Bearer K", "model": "grok-latest"}
+
+
+def test_api_error_short_and_without_keys():
+    r = SimpleNamespace(json=lambda: {"error": {"message": "Insufficient credits. Key sk-or-v1-abcdefghijklmnopqrstuvwxyz0123456789 has no balance " + "x" * 300}})
+    out = p.api_error(r)
+    assert out.startswith("Insufficient credits") and "abcdefghijklmnopqrstuvwxyz" not in out and len(out) <= 160
+    assert p.api_error(SimpleNamespace(json=lambda: {"error": "model not found"})) == "model not found"
+
+
+def test_ping_reports_service_reason(monkeypatch):
+    import requests
+    monkeypatch.setenv("NVIDIA_API_KEY", "K")
+    monkeypatch.setattr(requests, "post", lambda *a, **k: SimpleNamespace(
+        status_code=402, json=lambda: {"error": {"message": "Payment required"}}))
+    assert p.ping("m") [2] == "HTTP 402: Payment required"
