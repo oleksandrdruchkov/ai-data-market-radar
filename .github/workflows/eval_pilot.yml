@@ -2,6 +2,7 @@ name: Eval pilot (ручний запуск)
 
 # Лише вручну. Результати - тільки в закритій таблиці; артефакти й відповіді моделей не публікуються.
 # Кожна модель йде окремим завданням, паралельно: так mid вкладається в ліміт часу.
+# NVIDIA-моделі (спільний ліміт запитів ключа) - не більше двох одночасно; моделі на власних ключах - окремо, до трьох.
 on:
   workflow_dispatch:
     inputs:
@@ -16,7 +17,7 @@ on:
         default: ''
 
 jobs:
-  eval-pilot:
+  eval-nvidia:
     name: eval ${{ matrix.model }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -31,7 +32,6 @@ jobs:
           - minimaxai/minimax-m3.1-flash
           - stepfun-ai/step-5-preview
           - thinkingmachines/inkling-2-small
-          - gemini-3.8-flash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,6 +45,9 @@ jobs:
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           MODE: ${{ inputs.mode }}
@@ -52,8 +55,51 @@ jobs:
           RESUME: ${{ inputs.resume_run }}
           PYTHONUNBUFFERED: '1'
         run: |
-          if [[ "$MODEL" == gemini-* ]]; then
-            python -m evals.run_pilot --mode "$MODE" --resume "$RESUME" --models "" --gemini "$MODEL"
+          python -m evals.run_pilot --mode "$MODE" --resume "$RESUME" --models "$MODEL" --gemini ""
+
+  eval-own-keys:
+    name: eval ${{ matrix.model }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        model:
+          - gemini:gemini-3.8-flash
+          - xai:grok-latest
+          - openrouter:anthropic/claude-sonnet-5.5
+          - openrouter:anthropic/claude-haiku-5.5
+          - openrouter:openai/gpt-6-luna
+          - groq:openai/gpt-oss-120b
+          - groq:llama-3.3-70b-versatile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: evals/requirements.txt
+      - name: Install dependencies
+        run: pip install -r evals/requirements.txt
+      - name: Run pilot
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          MODE: ${{ inputs.mode }}
+          MODEL: ${{ matrix.model }}
+          RESUME: ${{ inputs.resume_run }}
+          PYTHONUNBUFFERED: '1'
+        run: |
+          if [[ "$MODEL" == gemini:* ]]; then
+            python -m evals.run_pilot --mode "$MODE" --resume "$RESUME" --models "" --gemini "${MODEL#gemini:}"
           else
-            python -m evals.run_pilot --mode "$MODE" --resume "$RESUME" --models "$MODEL" --gemini ""
+            python -m evals.run_pilot --mode "$MODE" --resume "$RESUME" --models "" --gemini "" --extra "$MODEL"
           fi
