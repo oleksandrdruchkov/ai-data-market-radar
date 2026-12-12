@@ -104,7 +104,7 @@ def test_gemini_ping_sends_key_in_header(monkeypatch):
 
 def test_mid_fits_the_time_limit_and_runs_models_in_parallel():
     workflow = (ROOT / ".github/workflows/eval_pilot.yml").read_text(encoding="utf-8")
-    assert "matrix:" in workflow and "fail-fast: false" in workflow
+    assert workflow.count("matrix:") == 2 and workflow.count("fail-fast: false") == 2
     for m in ("glm", "minimax", "step", "inkling", "gemini"):
         assert m in workflow
     assert "kimi" not in workflow  # не відповідає на «привіт»
@@ -129,5 +129,29 @@ def test_retry_plan_repeats_only_what_is_missing():
 
 def test_workflow_limits_parallelism_and_error_text_is_short():
     workflow = (ROOT / ".github/workflows/eval_pilot.yml").read_text(encoding="utf-8")
-    assert "max-parallel: 2" in workflow and "resume_run" in workflow
+    assert "max-parallel: 2" in workflow and "max-parallel: 3" in workflow and "resume_run" in workflow
     assert p.error_kind("RetryError(<Future at 0x7e state=finished raised C...") == "RetryError"
+
+
+def test_parse_extra_and_own_key_jobs():
+    assert p.parse_extra("xai:grok-latest, groq:openai/gpt-oss-120b,bad:x,openrouter:") == [
+        ("xai", "grok-latest"), ("groq", "openai/gpt-oss-120b")]
+    workflow = (ROOT / ".github/workflows/eval_pilot.yml").read_text(encoding="utf-8")
+    for needle in ("XAI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "xai:grok-latest", "openrouter:anthropic/claude-sonnet-5.5"):
+        assert needle in workflow
+    nvidia = workflow.split("eval-own-keys:")[0]
+    assert "gemini" not in nvidia.split("matrix:")[1].split("steps:")[0]   # Gemini на своєму ключі, не в NVIDIA-черзі
+
+
+def test_ping_uses_given_service_and_key(monkeypatch):
+    import requests
+    seen = {}
+
+    def fake_post(url, **kw):
+        seen.update(url=url, auth=kw["headers"]["Authorization"], model=kw["json"]["model"])
+        return SimpleNamespace(status_code=200, json=lambda: {"choices": [{"message": {"content": "Hi"}}]})
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    monkeypatch.setenv("XAI_API_KEY", "K")
+    ok, _, _ = p.ping("grok-latest", "https://api.x.ai/v1", "XAI_API_KEY")
+    assert ok and seen == {"url": "https://api.x.ai/v1/chat/completions", "auth": "Bearer K", "model": "grok-latest"}

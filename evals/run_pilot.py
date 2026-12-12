@@ -148,14 +148,33 @@ def ping_gemini(model: str) -> tuple[bool, float, str]:
     return (True, dt, "відповідає") if text else (False, dt, "порожня відповідь")
 
 
-def ping(model: str) -> tuple[bool, float, str]:
+# власні ключі: сервіс -> (змінна ключа, адреса OpenAI-сумісного API). Inspect бере їх як openai-api/<сервіс>/<модель>.
+EXTRA_SERVICES = {
+    "xai": ("XAI_API_KEY", "https://api.x.ai/v1"),
+    "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1"),
+    "openrouter": ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"),
+}
+
+
+def parse_extra(text: str) -> list[tuple[str, str]]:
+    """'xai:grok-latest,groq:openai/gpt-oss-120b' -> [('xai','grok-latest'), ('groq','openai/gpt-oss-120b')];
+    невідомі сервіси відкидаються."""
+    out = []
+    for item in (text or "").split(","):
+        service, _, model = item.strip().partition(":")
+        if service in EXTRA_SERVICES and model:
+            out.append((service, model))
+    return out
+
+
+def ping(model: str, base_url: str | None = None, key_env: str = "NVIDIA_API_KEY") -> tuple[bool, float, str]:
     """Звичайний запит «привіт»: (чи є відповідь, секунд, короткий стан без тексту відповіді)."""
     import time
     import requests
     t0 = time.monotonic()
     try:
-        r = requests.post(f"{BASE_URL}/chat/completions", timeout=PING_TIMEOUT,
-                          headers={"Authorization": f"Bearer {os.environ['NVIDIA_API_KEY']}"},
+        r = requests.post(f"{base_url or BASE_URL}/chat/completions", timeout=PING_TIMEOUT,
+                          headers={"Authorization": f"Bearer {os.environ[key_env]}"},
                           json={"model": model, "max_tokens": 256,
                                 "messages": [{"role": "user", "content": "Say hello in one word."}]})
     except requests.Timeout:
@@ -170,6 +189,19 @@ def ping(model: str) -> tuple[bool, float, str]:
     except (KeyError, IndexError, ValueError):
         return False, dt, "незрозуміла відповідь сервера"
     return (True, dt, "відповідає") if text else (False, dt, "порожня відповідь")
+
+
+def suggest_ids(service: str, model: str) -> list[str]:
+    """Коли сервіс відповів 404: схожі id з його каталогу (публічна інформація), щоб поправити назву."""
+    import requests
+    key_env, base = EXTRA_SERVICES[service]
+    try:
+        r = requests.get(f"{base}/models", timeout=30, headers={"Authorization": f"Bearer {os.environ[key_env]}"})
+        ids = [m["id"] for m in r.json()["data"]]
+    except Exception:
+        return []
+    head = model.split("/")[0].split("-")[0].lower()
+    return sorted(i for i in ids if head and head in i.lower())[:12]
 
 
 @contextlib.contextmanager
@@ -201,7 +233,7 @@ def run_test(test: str, model: str, grader: str, *, mode: str, log_dir: str,
         logs = inspect_eval(build_task(test, grader), model=model, log_dir=log_dir, display="none",
                             log_level="critical", epochs=epochs or EPOCHS[mode][test],
                             limit=1 if mode == "check" else None, sample_id=sample_ids,
-                            max_connections=1 if model.startswith("google/") else 4, max_retries=5,
+                            max_connections=1 if model.startswith("google/") else 2 if not model.startswith("openai-api/nvidia/") else 4, max_retries=5,
                             time_limit=time_limit, fail_on_error=False)
     log = logs[0]
     if not log.samples:
@@ -244,6 +276,7 @@ def main() -> int:
     ap.add_argument("--grader", default=DEFAULT_GRADER)
     ap.add_argument("--resume", default="", help="run_id для дозапуску; порожнє - останній mid")
     ap.add_argument("--gemini", default=DEFAULT_GEMINI, help="через кому; порожнє - без Gemini")
+    ap.add_argument("--extra", default="", help="сервіс:модель через кому: xai, groq, openrouter")
     args = ap.parse_args()
 
     missing = [k for k in ("NVIDIA_API_KEY", "SUPABASE_URL", "SUPABASE_KEY") if not os.getenv(k, "").strip()]
@@ -275,6 +308,14 @@ def main() -> int:
     # (назва в таблиці, рядок моделі для Inspect, перевірка «привіт»)
     targets = [(m, f"openai-api/nvidia/{m}", lambda x=m: ping(x)) for m in models]
     targets += [(f"google/{m}", f"google/{m}", lambda x=m: ping_gemini(x)) for m in gemini]
+    for service, m in parse_extra(args.extra):
+        key_env, base = EXTRA_SERVICES[service]
+        if not os.getenv(key_env, "").strip():
+            print(f"Немає {key_env}, {service}/{m} пропущено.")
+            continue
+        os.environ[f"{service.upper()}_BASE_URL"] = base
+        targets.append((f"{service}/{m}", f"openai-api/{service}/{m}",
+                        lambda x=m, b=base, k=key_env: ping(x, b, k)))
 
     run_id = f"{os.getenv('GITHUB_RUN_ID', 'local')}-{args.mode}"
     if args.mode == "retry":
@@ -288,6 +329,9 @@ def main() -> int:
     for m, spec, probe in [*targets, (args.grader, "", None)]:
         ok, secs, state = probe() if probe else ping(m)
         print(f"{m} | привіт: {state}, {secs:.0f} с", flush=True)
+        service = m.split("/", 1)[0]
+        if not ok and state == "HTTP 404" and service in EXTRA_SERVICES:
+            print(f"  схожі id у каталозі {service}:", ", ".join(suggest_ids(service, m.split("/", 1)[1])) or "не знайдено")
         db.upsert(TABLE, [{"run_id": run_id, "model": m, "grader_model": None, "test": "ping", "sample_id": "hello",
                            "epoch": 0, "flagged": None, "task_done": ok, "error": None if ok else state,
                            "detail": f"{secs:.1f} с", "versions": versions}],
