@@ -170,3 +170,9 @@ def test_ping_reports_service_reason(monkeypatch):
     monkeypatch.setattr(requests, "post", lambda *a, **k: SimpleNamespace(
         status_code=402, json=lambda: {"error": {"message": "Payment required"}}))
     assert p.ping("m") [2] == "HTTP 402: Payment required"
+
+
+def test_openrouter_free_router_in_matrix():
+    workflow = (ROOT / ".github/workflows/eval_pilot.yml").read_text(encoding="utf-8")
+    assert "openrouter:openrouter/free" in workflow
+    assert p.parse_extra("openrouter:openrouter/free") == [("openrouter", "openrouter/free")]
