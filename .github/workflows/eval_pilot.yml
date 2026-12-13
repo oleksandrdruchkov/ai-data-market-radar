@@ -70,6 +70,7 @@ jobs:
         model:
           - gemini:gemini-3.8-flash
           - xai:grok-latest
+          - openrouter:openrouter/free
           - openrouter:anthropic/claude-sonnet-5.5
           - openrouter:anthropic/claude-haiku-5.5
           - openrouter:openai/gpt-6-luna
