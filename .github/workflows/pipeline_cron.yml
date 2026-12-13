@@ -80,6 +80,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: python -m collectors.epoch_extra
 
+      - name: Free models catalog (OpenRouter, NVIDIA, Groq; sql/038)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: python -m collectors.free_models
+
       - name: System cards - leaders' actions beyond bounds (auto-verified)
         if: ${{ !cancelled() }}
         run: python -m collectors.system_cards
