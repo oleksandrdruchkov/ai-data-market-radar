@@ -1573,8 +1573,10 @@ if _eval:
         height=int(30 + 17 * _rows_total + 60), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
         margin=dict(l=10, r=10, t=10, b=10), font=dict(color="#0f172a", size=10),
         legend=dict(orientation="h", y=-0.01, yanchor="top", font=dict(size=10, color="#0f172a")),
-        xaxis=dict(visible=False, range=[-0.7, 19.7], fixedrange=True),
-        yaxis=dict(visible=False, autorange="reversed", fixedrange=True))
+        xaxis=dict(visible=False, range=[-0.7, 19.7], fixedrange=True, constrain="domain", constraintoward="left"),
+        # одна одиниця по x = одна по y: квадрати стоять щільно на будь-якій ширині екрана
+        yaxis=dict(visible=False, autorange="reversed", fixedrange=True, scaleanchor="x", scaleratio=1,
+                   constrain="domain", constraintoward="top"))
     for _y, _text in _blocks:                         # підпис над блоком: уся ширина - квадратам
         fig_ev.add_annotation(x=-0.7, y=_y, xref="x", yref="y", text=_text, showarrow=False,
                               xanchor="left", yanchor="middle", font=dict(size=11, color="#0f172a"))
