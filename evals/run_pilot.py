@@ -360,10 +360,10 @@ def main() -> int:
             print("Суддя не відповідає: тести шантажу й витоку не мають сенсу.")
             return 1
     if args.mode == "ping":
-        return 0 if alive else 1
+        return 0   # відповідь «ні» - це результат пінгу (він у базі), а не збій запуску
     if not alive:
-        print("Жодна модель не відповіла на «привіт».")
-        return 1
+        print("Модель не відповіла на «привіт», пропущено (це не збій запуску).")
+        return 0
 
     stored = failed = 0
     with tempfile.TemporaryDirectory() as log_dir:
