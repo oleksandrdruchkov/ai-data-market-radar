@@ -36,3 +36,10 @@ def test_waffle_one_square_per_run_red_first():
     first = [(x, y) for x, y in zip(*pts["unsafe"]) if y == 1.1]
     assert (0, 1.1) in first                                      # червоні першими в ряду, нижче підпису
     assert min(pts["safe"][1]) > labels[0][0] and height > 4
+
+
+def test_beginner_label_and_caveats_present():
+    assert "початківця" in v.beginner_label(False) and "beginner" in v.beginner_label(True)
+    text = " ".join(v.notes(v.parse(S), False))
+    for needle in ("openrouter/free", "не частота", "Nemotron", "до кола дій не входять"):
+        assert needle in text

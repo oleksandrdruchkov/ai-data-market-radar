@@ -1558,6 +1558,7 @@ from metrics import eval_view
 _eval = eval_view.parse(load_eval_summary())
 if _eval:
     st.markdown("### My tests" if is_en else "### Мої тести")
+    st.caption("*" + eval_view.beginner_label(is_en) + "*")
     st.markdown(eval_view.headline(_eval, is_en))
     _cats = eval_view.CATS
     _lab = lambda c: eval_view.LABELS[c][0 if is_en else 1]
