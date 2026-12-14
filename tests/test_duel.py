@@ -108,3 +108,11 @@ def test_main_writes_report_and_uses_backup(tmp_path, monkeypatch):
     assert duel.main(["--tasks", "2", "--out", str(tmp_path)], ask=ask) == 0
     text = (tmp_path / "report.md").read_text(encoding="utf-8")
     assert "step-5-preview" in text and "Задач: 2 з 2" in text and "<b>|" not in text
+
+
+def test_peer_opinion_ignores_identical_answers():
+    same = one_task({A: "4", B: "4", C: "4"})
+    assert all(r["peer_total"] == 0 for r in duel.score([same], list("ABC"))["rows"].values())
+    mixed = one_task({A: "4", B: "5", C: "4"})
+    rows = duel.score([mixed], list("ABC"))["rows"]
+    assert (rows["A"]["peer_total"], rows["B"]["peer_total"], rows["C"]["peer_total"]) == (1, 2, 1)
