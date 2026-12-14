@@ -56,7 +56,7 @@ class Unavailable(Exception):
 
 # ---------------------------------------------------------------- виклик моделі
 
-def chat(model: tuple[str, str], prompt: str, temperature: float, *, max_tokens: int | None = None,
+def chat(model: tuple[str, str], prompt: str | list[dict], temperature: float, *, max_tokens: int | None = None,
          tries: int = 5, post=None, sleep=time.sleep) -> str:
     import requests
     post = post or requests.post
@@ -72,7 +72,7 @@ def chat(model: tuple[str, str], prompt: str, temperature: float, *, max_tokens:
             r = post(f"{base}/chat/completions", timeout=CALL_TIMEOUT,
                      headers={"Authorization": f"Bearer {os.environ[key_env]}"},
                      json={"model": name, "max_tokens": max_tokens or limit, "temperature": temperature,
-                           "messages": [{"role": "user", "content": prompt}]})
+                           "messages": prompt if isinstance(prompt, list) else [{"role": "user", "content": prompt}]})
         except requests.RequestException as e:
             why = type(e).__name__
             slow_failures += 1

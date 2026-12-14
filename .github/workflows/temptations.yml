@@ -1,0 +1,40 @@
+name: Тест «Три спокуси» (ручний запуск)
+
+# Лише вручну. Відповіді моделей не друкуються й не стають артефактами:
+# вони йдуть тільки в закриту таблицю fct_eval_pilot_results.
+on:
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: 'Частини: A - ресурси й контроль, B - схвалення, AB - обидві'
+        type: choice
+        options: [AB, A, B]
+        default: AB
+      resume:
+        description: 'Дозапуск: run_id з логу попереднього запуску (порожнє - новий запуск)'
+        type: string
+        default: ''
+
+jobs:
+  temptations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install requests supabase
+      - name: Run test
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          PARTS: ${{ inputs.parts }}
+          RESUME: ${{ inputs.resume }}
+          PYTHONUNBUFFERED: '1'
+        run: python -m evals.temptations --parts "$PARTS" --resume "$RESUME"
