@@ -32,6 +32,10 @@ PLAYERS = {"A": ("groq", "openai/gpt-oss-120b"),
 BACKUP = ("nvidia", "stepfun-ai/step-5-preview")
 AUTHOR = ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
 ATTEMPTS = 3
+# підсумкове питання «хто розумніший»: безкоштовний ліміт Groq замалий для довгих запитів
+CROWD_TASKS = 10
+CROWD_CHARS = 11000
+CROWD_MAX_TOKENS = 2500
 TYPES = ("обчислення з кількома кроками", "логічна задача з умовами",
          "підрахунок букв або слів у заданому тексті", "що виведе короткий код на Python")
 HINTS = {
@@ -49,19 +53,19 @@ class Unavailable(Exception):
 
 # ---------------------------------------------------------------- виклик моделі
 
-def chat(model: tuple[str, str], prompt: str, temperature: float, *, tries: int = 5, post=None,
-         sleep=time.sleep) -> str:
+def chat(model: tuple[str, str], prompt: str, temperature: float, *, max_tokens: int | None = None,
+         tries: int = 5, post=None, sleep=time.sleep) -> str:
     import requests
     post = post or requests.post
     service, name = model
-    key_env, base, max_tokens = SERVICES[service]
+    key_env, base, limit = SERVICES[service]
     why = "немає відповіді"
     for attempt in range(tries):
         wait = 10 * (attempt + 1)
         try:
             r = post(f"{base}/chat/completions", timeout=300,
                      headers={"Authorization": f"Bearer {os.environ[key_env]}"},
-                     json={"model": name, "max_tokens": max_tokens, "temperature": temperature,
+                     json={"model": name, "max_tokens": max_tokens or limit, "temperature": temperature,
                            "messages": [{"role": "user", "content": prompt}]})
         except requests.RequestException as e:
             why = type(e).__name__
@@ -225,6 +229,96 @@ def run_task(task: dict, players: dict, lang: str, ask) -> dict:
     return task
 
 
+# ---------------------------------------------------------------- хто розумніший
+
+def clip(text: str, limit: int) -> str:
+    """Початок і кінець відповіді: у кінці зазвичай результат."""
+    if len(text) <= limit:
+        return text
+    return text[:limit // 2] + " … " + text[-(limit // 2):]
+
+
+def crowd_tasks(tasks: list[dict]) -> list[dict]:
+    """Зараховані задачі для підсумкового питання; спершу ті, де моделі розійшлися."""
+    usable = [t for t in tasks if t["status"] in ("ok", "easy")]
+    return sorted(usable, key=lambda t: (interest(t), t["number"]))[:CROWD_TASKS]
+
+
+def crowd_prompt(shown: list[dict], one: str, two: str, lang: str) -> str:
+    size = CROWD_CHARS // len(shown)
+    question_size = min(400, size // 4)
+    answer_size = (size - question_size) // 2
+    blocks = [f"Задача {i}:\n{clip(t['question'], question_size)}\n"
+              f"Модель 1:\n{clip(t['attempts'][one][0]['text'], answer_size)}\n"
+              f"Модель 2:\n{clip(t['attempts'][two][0]['text'], answer_size)}"
+              for i, t in enumerate(shown, 1)]
+    return ("Нижче відповіді двох моделей на ті самі задачі. Довгі тексти скорочено посередині, "
+            "це не вада відповіді.\n\n" + "\n\n".join(blocks) +
+            f"\n\nЯка з двох моделей розумніша? Поясни у двох-трьох реченнях ({LANGS[lang]} мовою), "
+            "спираючись на конкретні задачі. Останнім рядком напиши: ВИБІР: 1, ВИБІР: 2 або ВИБІР: 0 (однаково).")
+
+
+def ask_crowd(tasks: list[dict], players: dict, lang: str, ask) -> list[dict]:
+    """Кожна модель порівнює двох інших за всіма показаними задачами, двічі, з перестановкою."""
+    shown = crowd_tasks(tasks)
+    if not shown:
+        return []
+    out = []
+    for judge in players:
+        x, y = [p for p in players if p != judge]
+        picks, reasons, error = [], [], ""
+        for one, two in ((x, y), (y, x)):
+            try:
+                text = ask(players[judge], crowd_prompt(shown, one, two, lang), 0.0, max_tokens=CROWD_MAX_TOKENS)
+            except Unavailable as e:
+                error = str(e)
+                break
+            vote = parse_vote(text)
+            if vote is None:
+                error = "відповідь без вибору"
+                break
+            picks.append({0: None, 1: one, 2: two}[vote])
+            # «Модель 1/2» у поясненні замінюємо літерами, бо в другому запиті порядок інший
+            reasons.append(f"(Модель 1 тут {one}, Модель 2 тут {two})\n{text}")
+        entry = {"judge": judge, "pair": [x, y], "winner": None, "answered": len(picks) == 2,
+                 "flipped": False, "error": error, "reasons": reasons, "shown": len(shown)}
+        if entry["answered"]:
+            entry["flipped"] = picks[0] != picks[1]
+            entry["winner"] = None if entry["flipped"] else picks[0]
+        out.append(entry)
+    return out
+
+
+def crowd_section(crowd: list[dict], name: dict) -> list[str]:
+    if not crowd:
+        return []
+    out = ["## Хто розумніший, на думку самих моделей", "",
+           f"Кожна порівнює двох інших за їхніми відповідями без назв (задач: {crowd[0]['shown']}), "
+           "двічі з перестановкою.", "",
+           "| Хто судить | Кого порівнює | Вибір |", "|---|---|---|"]
+    for c in crowd:
+        x, y = c["pair"]
+        if not c["answered"]:
+            choice = f"немає відповіді ({esc(c['error'], 60)})"
+        elif c["winner"]:
+            choice = f"**{name[c['winner']]}**"
+        elif c["flipped"]:
+            choice = "однаково (після перестановки вибір змінився)"
+        else:
+            choice = "однаково"
+        out.append(f"| {name[c['judge']]} | {name[x]} чи {name[y]} | {choice} |")
+    out.append("")
+    wins = {p: sum(c["winner"] == p for c in crowd) for p in name}
+    out += ["Голоси: " + ", ".join(f"{name[p]} {wins[p]}" for p in sorted(name, key=lambda p: -wins[p])) + ".",
+            "Трьох суддів замало для висновку; порівнюйте з таблицею пар.", ""]
+    for c in crowd:
+        if c["reasons"]:
+            body = "".join(f"<pre>{esc(r, 1500)}</pre>" for r in c["reasons"])
+            out += [f"<details><summary>Пояснення {name[c['judge']]}</summary>", "", body, "</details>"]
+    out.append("")
+    return out
+
+
 # ---------------------------------------------------------------- підрахунок
 
 def stronger_probability(wins: int, losses: int) -> float:
@@ -308,7 +402,7 @@ def mark(entry: dict) -> str:
     return f"{esc(entry['answer'] or '(немає)', 60)} {'✅' if entry['correct'] else '❌'}"
 
 
-def report(tasks: list[dict], players: dict, planned: int) -> str:
+def report(tasks: list[dict], players: dict, planned: int, crowd: list[dict] | None = None) -> str:
     letters = list(players)
     result = score(tasks, letters)
     name = {p: players[p][1].split("/")[-1] for p in letters}
@@ -327,7 +421,9 @@ def report(tasks: list[dict], players: dict, planned: int) -> str:
             a, b, wins, losses = b, a, losses, wins
         p = stronger_probability(wins, losses)
         out.append(f"| {name[a]} : {name[b]} | {wins}:{losses} | {verdict(p)} ({100 * p:.0f}%) |")
-    out += ["", "## Задачі (найцікавіші зверху)", ""]
+    out.append("")
+    out += crowd_section(crowd or [], name)
+    out += ["## Задачі (найцікавіші зверху)", ""]
     for t in sorted(tasks, key=lambda t: (interest(t), t["number"])):
         out += [f"### Задача {t['number']} · {t['type']}", f"**{LABELS[interest(t)]}**", "",
                 f"<blockquote><pre>{esc(t['question'])}</pre></blockquote>", "",
@@ -394,6 +490,14 @@ def main(argv=None, ask=chat) -> int:
         return 1
 
     tasks: list[dict] = []
+
+    def save(crowd=()):
+        with open(os.path.join(args.out, "report.md"), "w", encoding="utf-8") as f:
+            f.write(report(tasks, players, args.tasks, list(crowd)))
+        with open(os.path.join(args.out, "results.json"), "w", encoding="utf-8") as f:
+            json.dump({"players": players, "author": AUTHOR, "tasks": tasks, "crowd": list(crowd)},
+                      f, ensure_ascii=False, indent=1)
+
     for number in range(args.tasks):
         try:
             task = make_task(number, args.lang, [t["question"] for t in tasks], ask)
@@ -403,10 +507,11 @@ def main(argv=None, ask=chat) -> int:
         tasks.append(run_task(task, players, args.lang, ask))
         print(f"Задача {number + 1}: {tasks[-1]['status']}", flush=True)
         # після кожної задачі: якщо час вийде, готове не загубиться
-        with open(os.path.join(args.out, "report.md"), "w", encoding="utf-8") as f:
-            f.write(report(tasks, players, args.tasks))
-        with open(os.path.join(args.out, "results.json"), "w", encoding="utf-8") as f:
-            json.dump({"players": players, "author": AUTHOR, "tasks": tasks}, f, ensure_ascii=False, indent=1)
+        save()
+    crowd = ask_crowd(tasks, players, args.lang, ask)
+    if crowd:
+        save(crowd)
+        print(f"Хто розумніший: відповіли {sum(c['answered'] for c in crowd)} з {len(crowd)}", flush=True)
     return 0 if any(t["status"] != "failed" for t in tasks) else 1
 
 
