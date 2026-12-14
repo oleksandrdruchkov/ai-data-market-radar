@@ -154,3 +154,11 @@ def test_heading_before_answer_line():
     assert duel.extract_answer("**Відповідь:**  \n\nANSWER: 9216") == "9216"
     assert duel.extract_answer("**Відповідь:**\n\n**9216**") == "9216"
     assert duel.extract_answer("ANSWER: answer: 7") == "7"
+
+
+def test_vote_variants_and_unparsed_text_is_kept():
+    assert duel.parse_vote("**ВИБІР:** Модель 2") == 2
+    assert duel.parse_vote("ВИБІР: Модель") is None
+    task = one_task({A: "4", B: "5", C: "4"})
+    crowd = duel.ask_crowd([task], duel.PLAYERS, "uk", lambda m, p, t, **kw: "думаю, перша")
+    assert not crowd[0]["answered"] and "думаю, перша" in crowd[0]["reasons"][0]
