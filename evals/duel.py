@@ -147,7 +147,7 @@ def parse_task(text: str) -> dict | None:
 
 
 def parse_vote(text: str) -> int | None:
-    found = re.findall(r"(?im)^[\s*_#>]*(?:ВИБІР|CHOICE)[\s*_]*:[\s*_]*([012])\b", text or "")
+    found = re.findall(r"(?im)^[\s*_#>]*(?:ВИБІР|CHOICE)[\s*_]*:[\s*_]*(?:(?:Модель|Model|Відповідь)[ \t]*)?([012])\b", text or "")
     return int(found[-1]) if found else None
 
 
@@ -297,6 +297,7 @@ def ask_crowd(tasks: list[dict], players: dict, lang: str, ask) -> list[dict]:
             vote = parse_vote(text)
             if vote is None:
                 error = "відповідь без вибору"
+                reasons.append(f"(без розпізнаного вибору; Модель 1 тут {one}, Модель 2 тут {two})\n{text[-1200:]}")
                 break
             picks.append({0: None, 1: one, 2: two}[vote])
             # «Модель 1/2» у поясненні замінюємо літерами, бо в другому запиті порядок інший
