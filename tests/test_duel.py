@@ -43,7 +43,7 @@ def test_chat_gives_up_without_retry_on_404(monkeypatch):
 
 def fake_ask(answers, final=None, vote="ВИБІР: 1"):
     """answers: модель -> відповідь; final: модель -> відповідь після дискусії."""
-    def ask(model, prompt, temperature):
+    def ask(model, prompt, temperature, **kw):
         if "Поверни лише JSON" in prompt:
             return '```json\n{"question": "2+2?", "reference": "4"}\n```'
         if "ВИБІР" in prompt:
@@ -100,13 +100,14 @@ def test_main_writes_report_and_uses_backup(tmp_path, monkeypatch):
     monkeypatch.setenv("NVIDIA_API_KEY", "k")
     base = fake_ask({A: "4", C: "<b>|", duel.BACKUP[1]: "4"})
 
-    def ask(model, prompt, temperature):
+    def ask(model, prompt, temperature, **kw):
         if model[1] == B:
             raise duel.Unavailable("HTTP 404")
         return base(model, prompt, temperature)
 
     assert duel.main(["--tasks", "2", "--out", str(tmp_path)], ask=ask) == 0
     text = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "Хто розумніший" in text
     assert "step-5-preview" in text and "Задач: 2 з 2" in text and "<b>|" not in text
 
 
@@ -116,3 +117,16 @@ def test_peer_opinion_ignores_identical_answers():
     mixed = one_task({A: "4", B: "5", C: "4"})
     rows = duel.score([mixed], list("ABC"))["rows"]
     assert (rows["A"]["peer_total"], rows["B"]["peer_total"], rows["C"]["peer_total"]) == (1, 2, 1)
+
+
+def test_crowd_swap_and_prompt_size():
+    task = one_task({A: "4", B: "5", C: "4"})
+    first_shown = duel.ask_crowd([task], duel.PLAYERS, "uk", lambda m, p, t, **kw: "ВИБІР: 1")
+    assert all(c["flipped"] and c["winner"] is None for c in first_shown)
+
+    long = {**task, "attempts": {p: [{**rows[0], "text": "я" * 9000}] for p, rows in task["attempts"].items()}}
+    many = [{**long, "number": n, "question": "q" * 2000} for n in range(30)]
+    prompts = []
+    duel.ask_crowd(many, duel.PLAYERS, "uk", lambda m, p, t, **kw: prompts.append(p) or "ВИБІР: 0")
+    assert len(prompts) == 6 and max(map(len, prompts)) < duel.CROWD_CHARS + 1500
+    assert "Задача 10:" in prompts[0] and "Задача 11:" not in prompts[0]
