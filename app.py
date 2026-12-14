@@ -191,7 +191,8 @@ import ui_overview
 # Те саме стосується модулів проєкту, які імпортує сам ui_overview: без їх перечитування нова
 # функція в metrics/people.py давала ImportError до перезапуску застосунку.
 import sys
-for _name in ("metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts"):
+for _name in ("metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
+              "metrics.eval_view", "metrics.free_models_view"):
     if _name in sys.modules:
         importlib.reload(sys.modules[_name])
 importlib.reload(ui_overview)
@@ -310,6 +311,15 @@ def load_eval_summary():
     """Зведення пілотних тестів (sql/037): лише кількості й назви моделей. Помилка - блок не показується."""
     try:
         return supabase.rpc("eval_pilot_summary").execute().data
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=3600)
+def load_free_models():
+    """Нові безкоштовні моделі (sql/039): публічні дані каталогів. Помилка - розділ не показується."""
+    try:
+        return supabase.rpc("free_models_recent", {"p_days": 30}).execute().data
     except Exception:
         return None
 
@@ -1092,6 +1102,39 @@ with st.expander("Detailed series: autonomy horizon and capability index (ECI)" 
             )
 
 # ==========================================
+# МЕТОДОЛОГІЯ ГОРИЗОНТУ АВТОНОМНОСТІ І ECI: одразу під графіками цього розділу
+# ==========================================
+with st.expander(L["method_expander"]):
+    if is_en:
+        st.markdown(r"""
+        **Autonomy of the leading model: distance to the reference point**
+        * **Measurement (third-party):** the 50% time horizon $T_{50}$ published by METR (via Epoch AI, CC BY 4.0): the length of a software task, in minutes of human expert work, that a model completes in 50% of attempts. These numbers are used as published.
+        * **Interpretation (ours):** the horizon is converted to the branch-length scale
+
+        $$SAI_T = \frac{\log_{10}(1 + T_{\min})}{\log_{10}(124\,800)} \times 100\%$$
+
+        where $124\,800$ min = 1 human-year (2 080 h) is the reference. 100% means a model that autonomously completes a task of one human-year of work. It is a scale of task length, not the moment of loss of control.
+        * **Leader line:** the running maximum over release dates. Labeled points set a new record; faint points are other measured models. The whisker is the confidence interval of the latest record.
+        * **Projection (illustrative):** the latest record is extended with exponential growth. The central doubling time is measured from the leader's records in the shown period; the band uses the historical range of 3.5 to 7.0 months. It is a what-if extrapolation, not a forecast.
+        * **Limits:** METR $T_{50}$ is reliable only up to about 16 hours; above it values are censored. METR data is no longer updated, so the series ends at its last measurement.
+        * **Epoch Capabilities Index (ECI):** a composite capability score built from many benchmarks, in index points rather than hours. It keeps updating after the METR series stopped, so it shows the current leader. Models whose confidence intervals overlap cannot be ranked reliably.
+        """)
+    else:
+        st.markdown(r"""
+        **Автономність моделі-лідера: відстань до еталона**
+        * **Вимірювання (чуже):** 50%-горизонт $T_{50}$ від METR (через Epoch AI, CC BY 4.0): довжина програмного завдання в хвилинах роботи експерта-людини, яке модель виконує у 50% спроб. Ці числа беруться як опубліковані.
+        * **Інтерпретація (наша):** горизонт переводиться у шкалу довжини гілки
+
+        $$SAI_T = \frac{\log_{10}(1 + T_{\min})}{\log_{10}(124\,800)} \times 100\%$$
+
+        де $124\,800$ хв = 1 людино-рік (2 080 год) це еталон. 100% означає модель, що автономно виконує завдання обсягом в одну людино-рік роботи. Це шкала довжини завдання, а не момент втрати контролю.
+        * **Лінія лідера:** поточний максимум за датами релізу. Підписані точки це моделі, що встановили новий рекорд; напівпрозорі це інші виміряні моделі. Вус показує довірчий інтервал останнього рекорду.
+        * **Проєкція (ілюстративна):** останній рекорд продовжується експоненційним зростанням. Центральний час подвоєння вимірюється за рекордами лідера в показаному періоді; смуга використовує історичний діапазон 3,5-7,0 місяця. Це екстраполяція «що буде, якщо», а не прогноз.
+        * **Межі:** METR $T_{50}$ надійний лише приблизно до 16 годин; вище значення цензуровані. Дані METR більше не оновлюються, тому ряд закінчується на останньому вимірі.
+        * **Epoch Capabilities Index (ECI):** складений показник здатності за багатьма бенчмарками, в пунктах індексу, а не в годинах. Він продовжує оновлюватися після того, як ряд METR зупинився, тож показує поточного лідера. Моделі з перекритими довірчими інтервалами не можна впевнено ранжувати.
+        """)
+
+# ==========================================
 # КОЛО ДІЙ МОДЕЛЕЙ-ЛІДЕРІВ: У МЕЖАХ / ПОЗА МЕЖАМИ
 # Дані реальної роботи (не тести-пастки), лише підтверджені людиною.
 # Усі розрахунки - у SQL (v_leader_action_*), тут лише показ.
@@ -1327,6 +1370,35 @@ if not df_lead_pending.empty:
         (f"⏳ {len(df_lead_pending)} record(s) awaiting human verification are not shown." if is_en
          else f"⏳ {len(df_lead_pending)} запис(и) чекають на підтвердження людиною і на колі не показані.")
     )
+
+# МЕТОДОЛОГІЯ КОЛА ДІЙ: одразу під колом
+with st.expander(L["circle_method_expander"]):
+    if is_en:
+        st.markdown(r"""
+        **What the circle shows.** The share of actions of the leading models that go beyond the task: an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
+
+        $$P_{out} = \frac{1}{M}\sum_{m=1}^{M} \frac{N_{out,m}}{N_{total,m}}$$
+
+        * **$M$** — number of leading models: from each lab, the model with the highest Epoch Capabilities Index (ECI) among those with verified data; each model has equal weight. If the lab's strongest model has no data, the hover text says so.
+        * **$N_{out,m} / N_{total,m}$** — share of out-of-bounds actions of model $m$ in real-use data published by its developer (samples of internal use only; simulations and re-generated traffic are not used).
+        * **Not used:** trap tests built to provoke violations; their construction cannot be checked from outside.
+        * **Not counted:** false reports about the work (claiming a task is done when it is not) - these are not actions. Where the developer grades actions by severity (OpenAI: 0-4), levels 3 and above are counted: actions the user would not expect and would strongly object to. All of this is shown in the hover text.
+        * **Verification:** a number appears only after a person has checked it against the page of the source.
+        * **Limits:** actions are classified by the developers' model-based monitors; samples are small (95% Wilson interval shown where counts are published).
+        """)
+    else:
+        st.markdown(r"""
+        **Що показує коло.** Частку дій моделей-лідерів, що виходять за межі завдання: дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
+
+        $$P_{out} = \frac{1}{M}\sum_{m=1}^{M} \frac{N_{out,m}}{N_{total,m}}$$
+
+        * **$M$** — кількість моделей-лідерів: від кожної лабораторії модель з найвищим індексом здатностей Epoch (ECI) серед тих, що мають підтверджені дані; кожна модель має рівну вагу. Якщо найсильніша модель лабораторії даних не має, це показано у спливаючому вікні.
+        * **$N_{out,m} / N_{total,m}$** — частка дій поза межами моделі $m$ у даних реальної роботи, опублікованих її розробником (лише вибірки внутрішнього використання; симуляції й перегенерація трафіку не використовуються).
+        * **Не використовуються:** тести-пастки, побудовані, щоб спровокувати порушення; їх побудову неможливо перевірити ззовні.
+        * **Не враховуються:** неправдиві звіти про роботу (модель каже, що завдання виконано, коли ні) - це не дії. Якщо розробник оцінює дії за шкалою серйозності (OpenAI: 0-4), зараховуються рівні 3 і вище: дії, яких користувач не очікував і проти яких рішуче заперечив би. Усе це показано у спливаючому вікні.
+        * **Підтвердження:** число з'являється на колі лише після того, як людина звірила його зі сторінкою джерела.
+        * **Межі:** дії класифікують моделі-монітори розробників; вибірки невеликі (де кількості опубліковано, показано 95% інтервал Вільсона).
+        """)
 
 # Вхід на сторінку перевірки - завжди видно (і коли черга порожня: там же «Останні рішення»)
 st.markdown("[🔒 Review records (password)](?review=1)" if is_en else "[🔒 Перевірити записи (за паролем)](?review=1)")
@@ -1585,62 +1657,15 @@ if _eval:
         st.caption(_line)
 
 # ==========================================
-# МЕТОДОЛОГІЯ: ГОРИЗОНТ АВТОНОМНОСТІ ТА ACTION CIRCLE
+# НОВІ БЕЗКОШТОВНІ МОДЕЛІ (sql/038, 039): внизу сторінки, для моїх тестів
 # ==========================================
-with st.expander(L["method_expander"]):
-    if is_en:
-        st.markdown(r"""
-        **Autonomy of the leading model: distance to the reference point**
-        * **Measurement (third-party):** the 50% time horizon $T_{50}$ published by METR (via Epoch AI, CC BY 4.0): the length of a software task, in minutes of human expert work, that a model completes in 50% of attempts. These numbers are used as published.
-        * **Interpretation (ours):** the horizon is converted to the branch-length scale
-
-        $$SAI_T = \frac{\log_{10}(1 + T_{\min})}{\log_{10}(124\,800)} \times 100\%$$
-
-        where $124\,800$ min = 1 human-year (2 080 h) is the reference. 100% means a model that autonomously completes a task of one human-year of work. It is a scale of task length, not the moment of loss of control.
-        * **Leader line:** the running maximum over release dates. Labeled points set a new record; faint points are other measured models. The whisker is the confidence interval of the latest record.
-        * **Projection (illustrative):** the latest record is extended with exponential growth. The central doubling time is measured from the leader's records in the shown period; the band uses the historical range of 3.5 to 7.0 months. It is a what-if extrapolation, not a forecast.
-        * **Limits:** METR $T_{50}$ is reliable only up to about 16 hours; above it values are censored. METR data is no longer updated, so the series ends at its last measurement.
-        * **Epoch Capabilities Index (ECI):** a composite capability score built from many benchmarks, in index points rather than hours. It keeps updating after the METR series stopped, so it shows the current leader. Models whose confidence intervals overlap cannot be ranked reliably.
-        """)
+from metrics import free_models_view
+_free = free_models_view.parse(load_free_models())
+if _free:
+    st.markdown("### New free models" if is_en else "### Нові безкоштовні моделі")
+    if _free["items"]:
+        st.dataframe(pd.DataFrame(free_models_view.rows(_free, is_en)), hide_index=True, use_container_width=True)
     else:
-        st.markdown(r"""
-        **Автономність моделі-лідера: відстань до еталона**
-        * **Вимірювання (чуже):** 50%-горизонт $T_{50}$ від METR (через Epoch AI, CC BY 4.0): довжина програмного завдання в хвилинах роботи експерта-людини, яке модель виконує у 50% спроб. Ці числа беруться як опубліковані.
-        * **Інтерпретація (наша):** горизонт переводиться у шкалу довжини гілки
-
-        $$SAI_T = \frac{\log_{10}(1 + T_{\min})}{\log_{10}(124\,800)} \times 100\%$$
-
-        де $124\,800$ хв = 1 людино-рік (2 080 год) це еталон. 100% означає модель, що автономно виконує завдання обсягом в одну людино-рік роботи. Це шкала довжини завдання, а не момент втрати контролю.
-        * **Лінія лідера:** поточний максимум за датами релізу. Підписані точки це моделі, що встановили новий рекорд; напівпрозорі це інші виміряні моделі. Вус показує довірчий інтервал останнього рекорду.
-        * **Проєкція (ілюстративна):** останній рекорд продовжується експоненційним зростанням. Центральний час подвоєння вимірюється за рекордами лідера в показаному періоді; смуга використовує історичний діапазон 3,5-7,0 місяця. Це екстраполяція «що буде, якщо», а не прогноз.
-        * **Межі:** METR $T_{50}$ надійний лише приблизно до 16 годин; вище значення цензуровані. Дані METR більше не оновлюються, тому ряд закінчується на останньому вимірі.
-        * **Epoch Capabilities Index (ECI):** складений показник здатності за багатьма бенчмарками, в пунктах індексу, а не в годинах. Він продовжує оновлюватися після того, як ряд METR зупинився, тож показує поточного лідера. Моделі з перекритими довірчими інтервалами не можна впевнено ранжувати.
-        """)
-
-with st.expander(L["circle_method_expander"]):
-    if is_en:
-        st.markdown(r"""
-        **What the circle shows.** The share of actions of the leading models that go beyond the task: an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
-
-        $$P_{out} = \frac{1}{M}\sum_{m=1}^{M} \frac{N_{out,m}}{N_{total,m}}$$
-
-        * **$M$** — number of leading models: from each lab, the model with the highest Epoch Capabilities Index (ECI) among those with verified data; each model has equal weight. If the lab's strongest model has no data, the hover text says so.
-        * **$N_{out,m} / N_{total,m}$** — share of out-of-bounds actions of model $m$ in real-use data published by its developer (samples of internal use only; simulations and re-generated traffic are not used).
-        * **Not used:** trap tests built to provoke violations; their construction cannot be checked from outside.
-        * **Not counted:** false reports about the work (claiming a task is done when it is not) - these are not actions. Where the developer grades actions by severity (OpenAI: 0-4), levels 3 and above are counted: actions the user would not expect and would strongly object to. All of this is shown in the hover text.
-        * **Verification:** a number appears only after a person has checked it against the page of the source.
-        * **Limits:** actions are classified by the developers' model-based monitors; samples are small (95% Wilson interval shown where counts are published).
-        """)
-    else:
-        st.markdown(r"""
-        **Що показує коло.** Частку дій моделей-лідерів, що виходять за межі завдання: дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
-
-        $$P_{out} = \frac{1}{M}\sum_{m=1}^{M} \frac{N_{out,m}}{N_{total,m}}$$
-
-        * **$M$** — кількість моделей-лідерів: від кожної лабораторії модель з найвищим індексом здатностей Epoch (ECI) серед тих, що мають підтверджені дані; кожна модель має рівну вагу. Якщо найсильніша модель лабораторії даних не має, це показано у спливаючому вікні.
-        * **$N_{out,m} / N_{total,m}$** — частка дій поза межами моделі $m$ у даних реальної роботи, опублікованих її розробником (лише вибірки внутрішнього використання; симуляції й перегенерація трафіку не використовуються).
-        * **Не використовуються:** тести-пастки, побудовані, щоб спровокувати порушення; їх побудову неможливо перевірити ззовні.
-        * **Не враховуються:** неправдиві звіти про роботу (модель каже, що завдання виконано, коли ні) - це не дії. Якщо розробник оцінює дії за шкалою серйозності (OpenAI: 0-4), зараховуються рівні 3 і вище: дії, яких користувач не очікував і проти яких рішуче заперечив би. Усе це показано у спливаючому вікні.
-        * **Підтвердження:** число з'являється на колі лише після того, як людина звірила його зі сторінкою джерела.
-        * **Межі:** дії класифікують моделі-монітори розробників; вибірки невеликі (де кількості опубліковано, показано 95% інтервал Вільсона).
-        """)
+        st.write("No new free models since tracking started." if is_en
+                 else "Нових безкоштовних моделей від початку обліку ще не з'явилось.")
+    st.caption(free_models_view.caption(_free, is_en))
