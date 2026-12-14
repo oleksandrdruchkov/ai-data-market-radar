@@ -125,7 +125,10 @@ def normalize(answer: str) -> str:
 def extract_answer(text: str) -> str:
     """Останній рядок виду 'ANSWER: ...'. Без нього відповідь вважається порожньою."""
     found = re.findall(r"(?im)^[\s*_#>]*(?:ANSWER|ВІДПОВІДЬ)[\s*_]*:[\s*_]*(.+)$", text or "")
-    return normalize(found[-1]) if found else ""
+    if not found:
+        return ""
+    # «**Відповідь:**», а нижче «ANSWER: 5»: збіг захоплює обидва рядки, тому знімаємо вкладену позначку
+    return normalize(re.sub(r"(?i)^(?:(?:ANSWER|ВІДПОВІДЬ)[\s*_]*:[\s*_]*)+", "", found[-1]))
 
 
 def parse_task(text: str) -> dict | None:
