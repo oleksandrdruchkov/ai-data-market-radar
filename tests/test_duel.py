@@ -98,6 +98,7 @@ def test_failure_is_not_a_wrong_answer():
 def test_main_writes_report_and_uses_backup(tmp_path, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "k")
     monkeypatch.setenv("NVIDIA_API_KEY", "k")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     base = fake_ask({A: "4", C: "<b>|", duel.BACKUP[1]: "4"})
 
     def ask(model, prompt, temperature, **kw):

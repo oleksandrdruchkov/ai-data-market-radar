@@ -25,12 +25,13 @@ from math import comb
 SERVICES = {
     "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1", 4096),
     "nvidia": ("NVIDIA_API_KEY", "https://integrate.api.nvidia.com/v1", 8192),
+    "openrouter": ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1", 8192),
 }
 PLAYERS = {"A": ("groq", "openai/gpt-oss-120b"),
-           "B": ("nvidia", "z-ai/glm-5.3-flash"),
+           "B": ("groq", "qwen/qwen3.8-27b"),
            "C": ("nvidia", "minimaxai/minimax-m3.1-flash")}
 BACKUP = ("nvidia", "stepfun-ai/step-5-preview")
-AUTHOR = ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
+# та сама модель на NVIDIA не відповідала; тут 1 запит на задачу, денного ліміту вистачає\nAUTHOR = ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free")
 ATTEMPTS = 3
 CALL_TIMEOUT = 240  # секунд на один запит
 # підсумкове питання «хто розумніший»: безкоштовний ліміт Groq замалий для довгих запитів
@@ -83,7 +84,7 @@ def chat(model: tuple[str, str], prompt: str, temperature: float, *, max_tokens:
                     text = (choice["message"].get("content") or "").strip()
                 except (KeyError, IndexError, TypeError, ValueError):
                     text = ""
-                text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+                text = re.sub(r"<think>.*?(?:</think>|$)", "", text, flags=re.S).strip()
                 if text:
                     # лише час і модель: лог публічний
                     print(f"  {short}: відповідь за {time.monotonic() - started:.0f} с", flush=True)
@@ -423,7 +424,7 @@ def report(tasks: list[dict], players: dict, planned: int, crowd: list[dict] | N
     result = score(tasks, letters)
     name = {p: players[p][1].split("/")[-1] for p in letters}
     out = ["# Тест «Трійка»", "",
-           f"Задач: {len(tasks)} з {planned}, зараховано {result['counted']}. Укладач: {AUTHOR[1].split('/')[-1]}.",
+           f"Задач: {len(tasks)} з {planned}, зараховано {result['counted']}. Укладач: {AUTHOR[1].split('/')[-1].removesuffix(':free')}.",
            "«Думка суперниць» враховує лише порівняння двох різних відповідей.", "",
            "| Модель | Точність | Думка суперниць | Виправила | Здала позицію | Влучність як судді |",
            "|---|---|---|---|---|---|"]
