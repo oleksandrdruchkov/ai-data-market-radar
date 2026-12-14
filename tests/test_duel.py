@@ -124,9 +124,14 @@ def test_crowd_swap_and_prompt_size():
     first_shown = duel.ask_crowd([task], duel.PLAYERS, "uk", lambda m, p, t, **kw: "ВИБІР: 1")
     assert all(c["flipped"] and c["winner"] is None for c in first_shown)
 
-    long = {**task, "attempts": {p: [{**rows[0], "text": "я" * 9000}] for p, rows in task["attempts"].items()}}
-    many = [{**long, "number": n, "question": "q" * 2000} for n in range(30)]
+    def sized(length, number):
+        return {**task, "number": number, "question": "q" * 300,
+                "attempts": {p: [{**rows[0], "text": "я" * length}] for p, rows in task["attempts"].items()}}
+
+    many = [sized(9000, 1)] + [sized(600, n) for n in range(2, 30)]
     prompts = []
     duel.ask_crowd(many, duel.PLAYERS, "uk", lambda m, p, t, **kw: prompts.append(p) or "ВИБІР: 0")
-    assert len(prompts) == 6 and max(map(len, prompts)) < duel.CROWD_CHARS + 1500
-    assert "Задача 10:" in prompts[0] and "Задача 11:" not in prompts[0]
+    assert len(prompts) == 6 and max(map(len, prompts)) < duel.CROWD_CHARS + 500
+    assert "я" * 9000 not in prompts[0] and "…" not in prompts[0]
+    assert prompts[0].count("я" * 600) == 2 * len(duel.crowd_tasks(many)) > 0
+    assert str(duel.ANSWER_CHARS) in duel.solve_prompt("q", "uk")
