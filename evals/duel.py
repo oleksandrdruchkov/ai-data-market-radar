@@ -100,6 +100,8 @@ def chat(model: tuple[str, str], prompt: str | list[dict], temperature: float, *
                     wait = min(90.0, max(float(r.headers.get("retry-after", wait)), 1.0))
                 except (TypeError, ValueError):
                     pass
+                if r.status_code == 429:  # ліміт за хвилину: кілька коротких повторів поспіль його не перечекають
+                    wait = max(wait if "retry-after" in r.headers else 0.0, 15.0 * attempt, 1.0)
         print(f"  {short}: {why}, спроба {attempt + 1}, {time.monotonic() - started:.0f} с", flush=True)
         if slow_failures >= 2:
             break

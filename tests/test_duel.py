@@ -1,3 +1,5 @@
+import pytest
+
 from evals import duel
 
 
@@ -162,3 +164,12 @@ def test_vote_variants_and_unparsed_text_is_kept():
     task = one_task({A: "4", B: "5", C: "4"})
     crowd = duel.ask_crowd([task], duel.PLAYERS, "uk", lambda m, p, t, **kw: "думаю, перша")
     assert not crowd[0]["answered"] and "думаю, перша" in crowd[0]["reasons"][0]
+
+
+def test_rate_limit_waits_grow(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "x")
+    waits = []
+    with pytest.raises(duel.Unavailable):
+        duel.chat(("groq", "m"), "q", 0, post=lambda *a, **k: Reply(429, headers={"retry-after": "1"}),
+                  sleep=waits.append)
+    assert waits == [1.0, 15.0, 30.0, 45.0]
