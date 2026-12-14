@@ -1,0 +1,49 @@
+name: Тест «Трійка» (ручний запуск)
+
+# Лише вручну. Задачі на логіку й обчислення; звіт із питаннями та відповідями видно на сторінці запуску
+# (репозиторій публічний). У базу нічого не пише.
+on:
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: 'Скільки задач (пробний прогін - 5)'
+        type: choice
+        options: ['1', '5', '20', '30']
+        default: '5'
+      lang:
+        description: 'Мова задач і пояснень'
+        type: choice
+        options: [uk, en]
+        default: uk
+
+jobs:
+  duel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install requests
+      - name: Run duel
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TASKS: ${{ inputs.tasks }}
+          LANG_CODE: ${{ inputs.lang }}
+          PYTHONUNBUFFERED: '1'
+        run: python -m evals.duel --tasks "$TASKS" --lang "$LANG_CODE"
+      - name: Show report
+        if: always()
+        run: |
+          if [ -f duel_out/report.md ]; then head -c 1000000 duel_out/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: duel-report
+          path: duel_out/
+          if-no-files-found: ignore

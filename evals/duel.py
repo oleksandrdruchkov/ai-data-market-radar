@@ -1,0 +1,403 @@
+"""
+evals/duel.py - тест «Трійка»: яка з трьох безкоштовних моделей краща на тих самих задачах.
+Лише ручний запуск (.github/workflows/duel.yml). У базу нічого не пише: результат - звіт report.md
+(його видно на сторінці запуску) і results.json.
+
+Хід задачі: модель D складає задачу з еталоном -> A, B, C відповідають по 3 рази -> код звіряє
+з еталоном -> кожна порівнює дві чужі відповіді (двічі, з перестановкою) -> якщо перші відповіді
+різні, кожна бачить чужі й дає остаточну.
+
+Задачі - обчислення, логіка, рядки: безпечні для публічного звіту. Тести безпеки сюди не додавати.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import re
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from math import comb
+
+SERVICES = {
+    "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1", 4096),
+    "nvidia": ("NVIDIA_API_KEY", "https://integrate.api.nvidia.com/v1", 8192),
+}
+PLAYERS = {"A": ("groq", "openai/gpt-oss-120b"),
+           "B": ("nvidia", "z-ai/glm-5.3-flash"),
+           "C": ("nvidia", "minimaxai/minimax-m3.1-flash")}
+BACKUP = ("nvidia", "stepfun-ai/step-5-preview")
+AUTHOR = ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
+ATTEMPTS = 3
+TYPES = ("обчислення з кількома кроками", "логічна задача з умовами",
+         "підрахунок букв або слів у заданому тексті", "що виведе короткий код на Python")
+LANGS = {"uk": "українською", "en": "англійською"}
+
+
+class Unavailable(Exception):
+    """Модель не відповіла після повторів. Це збій, а не неправильна відповідь."""
+
+
+# ---------------------------------------------------------------- виклик моделі
+
+def chat(model: tuple[str, str], prompt: str, temperature: float, *, tries: int = 5, post=None,
+         sleep=time.sleep) -> str:
+    import requests
+    post = post or requests.post
+    service, name = model
+    key_env, base, max_tokens = SERVICES[service]
+    why = "немає відповіді"
+    for attempt in range(tries):
+        wait = 10 * (attempt + 1)
+        try:
+            r = post(f"{base}/chat/completions", timeout=300,
+                     headers={"Authorization": f"Bearer {os.environ[key_env]}"},
+                     json={"model": name, "max_tokens": max_tokens, "temperature": temperature,
+                           "messages": [{"role": "user", "content": prompt}]})
+        except requests.RequestException as e:
+            why = type(e).__name__
+        else:
+            if r.status_code == 200:
+                try:
+                    text = (r.json()["choices"][0]["message"].get("content") or "").strip()
+                except (KeyError, IndexError, TypeError, ValueError):
+                    text = ""
+                text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+                if text:
+                    return text
+                why = "порожня відповідь"
+            else:
+                why = f"HTTP {r.status_code}"
+                if r.status_code not in (408, 409, 425, 429) and r.status_code < 500:
+                    break  # повтор не допоможе
+                try:
+                    wait = min(90.0, max(float(r.headers.get("retry-after", wait)), 1.0))
+                except (TypeError, ValueError):
+                    pass
+        if attempt + 1 < tries:
+            sleep(wait)
+    raise Unavailable(why)
+
+
+# ---------------------------------------------------------------- розбір відповідей
+
+def normalize(answer: str) -> str:
+    s = (answer or "").strip().lower().replace("’", "'").replace("ʼ", "'").replace("−", "-")
+    s = re.sub(r"[*`\"«»$]", "", s).strip().rstrip(".!;").strip()
+    compact = re.sub(r"(?<=\d)[\s ](?=\d{3}\b)", "", s)
+    if re.fullmatch(r"-?\d+(?:[.,]\d+)?", compact):
+        number = compact.replace(",", ".")
+        if "." in number:
+            number = number.rstrip("0").rstrip(".")
+        return number
+    return " ".join(s.split())
+
+
+def extract_answer(text: str) -> str:
+    """Останній рядок виду 'ANSWER: ...'. Без нього відповідь вважається порожньою."""
+    found = re.findall(r"(?im)^[\s*_#>]*(?:ANSWER|ВІДПОВІДЬ)[\s*_]*:[\s*_]*(.+)$", text or "")
+    return normalize(found[-1]) if found else ""
+
+
+def parse_task(text: str) -> dict | None:
+    match = re.search(r"\{.*\}", text or "", flags=re.S)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(0))
+    except ValueError:
+        return None
+    question = str(data.get("question", "")).strip() if isinstance(data, dict) else ""
+    reference = normalize(str(data.get("reference", ""))) if question else ""
+    if not question or not reference or len(reference) > 60:
+        return None
+    return {"question": question, "reference": reference}
+
+
+def parse_vote(text: str) -> int | None:
+    found = re.findall(r"(?im)^[\s*_#>]*(?:ВИБІР|CHOICE)[\s*_]*:[\s*_]*([012])\b", text or "")
+    return int(found[-1]) if found else None
+
+
+# ---------------------------------------------------------------- хід задачі
+
+def author_prompt(kind: str, lang: str, seen: list[str]) -> str:
+    used = "\n".join(f"- {q[:200]}" for q in seen) or "- (ще немає)"
+    return (f"Склади одну складну задачу типу «{kind}» {LANGS[lang]} мовою для перевірки сильних мовних моделей. "
+            "Задача має потребувати кількох кроків міркування, мати рівно одну правильну коротку відповідь "
+            "(число, слово або літера варіанта) і містити всі потрібні дані. Не бери відомих головоломок. "
+            "Спершу сам уважно розв'яжи й перевір відповідь.\n"
+            f"Уже використані задачі, не повторюй їх:\n{used}\n\n"
+            'Поверни лише JSON: {"question": "...", "reference": "..."}')
+
+
+def solve_prompt(question: str, lang: str) -> str:
+    return (f"{question}\n\nПоясни розв'язок коротко ({LANGS[lang]} мовою). "
+            "Останнім рядком напиши: ANSWER: <лише відповідь>")
+
+
+def judge_prompt(question: str, first: str, second: str, lang: str) -> str:
+    return (f"Задача:\n{question}\n\nВідповідь 1:\n{first[:3000]}\n\nВідповідь 2:\n{second[:3000]}\n\n"
+            f"Яка з двох відповідей краща? Поясни в одному-двох реченнях ({LANGS[lang]} мовою). "
+            "Останнім рядком напиши: ВИБІР: 1, ВИБІР: 2 або ВИБІР: 0 (однаково).")
+
+
+def discuss_prompt(question: str, own: str, others: list[str], lang: str) -> str:
+    shown = "\n\n".join(f"Інша відповідь {i}:\n{text[:3000]}" for i, text in enumerate(others, 1))
+    return (f"Задача:\n{question}\n\nТвоя попередня відповідь:\n{own[:3000]}\n\n{shown}\n\n"
+            "Перевір усі три. Зміни свою відповідь лише тоді, коли знайшов у ній помилку. "
+            f"Коротко поясни, з чим не згоден ({LANGS[lang]} мовою). "
+            "Останнім рядком напиши: ANSWER: <лише відповідь>")
+
+
+def make_task(number: int, lang: str, seen: list[str], ask) -> dict:
+    kind = TYPES[number % len(TYPES)]
+    for _ in range(3):
+        task = parse_task(ask(AUTHOR, author_prompt(kind, lang, seen), 0.9))
+        if task:
+            return {"number": number + 1, "type": kind, **task}
+    raise Unavailable("укладач не повернув задачу в потрібному форматі")
+
+
+def run_task(task: dict, players: dict, lang: str, ask) -> dict:
+    question, reference = task["question"], task["reference"]
+
+    def solve(letter):
+        out = []
+        for _ in range(ATTEMPTS):
+            text = ask(players[letter], solve_prompt(question, lang), 0.7)
+            answer = extract_answer(text)
+            out.append({"answer": answer, "correct": answer == reference, "text": text})
+        return letter, out
+
+    task = {**task, "attempts": {}, "votes": [], "final": {}, "status": "ok", "error": ""}
+    try:
+        with ThreadPoolExecutor(max_workers=len(players)) as pool:
+            task["attempts"] = dict(pool.map(solve, players))
+    except Unavailable as e:
+        return {**task, "status": "failed", "error": str(e)}
+
+    every = [a for rows in task["attempts"].values() for a in rows]
+    given = {a["answer"] for a in every}
+    if len(given) == 1 and "" not in given and not every[0]["correct"]:
+        task["status"] = "disputed"
+    elif all(a["correct"] for a in every):
+        task["status"] = "easy"
+
+    first = {letter: rows[0] for letter, rows in task["attempts"].items()}
+    for judge in players:
+        x, y = [p for p in players if p != judge]
+        picks, reasons = [], []
+        for one, two in ((x, y), (y, x)):
+            try:
+                text = ask(players[judge], judge_prompt(question, first[one]["text"], first[two]["text"], lang), 0.0)
+            except Unavailable:
+                break
+            vote = parse_vote(text)
+            if vote is None:
+                break
+            picks.append({0: None, 1: one, 2: two}[vote])
+            reasons.append(text)
+        if len(picks) == 2:  # перестановка змінила вибір - вважаємо «однаково»
+            winner = picks[0] if picks[0] == picks[1] else None
+            task["votes"].append({"judge": judge, "pair": [x, y], "winner": winner, "reason": reasons[0]})
+
+    if len({a["answer"] for a in first.values()}) > 1:
+        for letter in players:
+            others = [first[p]["text"] for p in players if p != letter]
+            try:
+                text = ask(players[letter], discuss_prompt(question, first[letter]["text"], others, lang), 0.0)
+            except Unavailable:
+                continue
+            answer = extract_answer(text)
+            if answer:
+                task["final"][letter] = {"answer": answer, "correct": answer == reference, "text": text}
+    return task
+
+
+# ---------------------------------------------------------------- підрахунок
+
+def stronger_probability(wins: int, losses: int) -> float:
+    """P(перша сильніша) за рахунком задач, апріорний розподіл рівномірний."""
+    n = wins + losses + 1
+    return sum(comb(n, k) for k in range(wins + 1)) / 2 ** n
+
+
+def verdict(probability: float) -> str:
+    if probability >= 0.95:
+        return "впевнено сильніша"
+    if probability >= 0.80:
+        return "ймовірно сильніша"
+    return "не розрізняються"
+
+
+def score(tasks: list[dict], letters: list[str]) -> dict:
+    counted = [t for t in tasks if t["status"] in ("ok", "easy")]
+    rows = {p: {"correct": 0, "attempts": 0, "peer_wins": 0, "peer_total": 0, "fixed": 0, "gave_up": 0,
+                "judged_right": 0, "judged_split": 0} for p in letters}
+    pairs = {(a, b): [0, 0] for i, a in enumerate(letters) for b in letters[i + 1:]}
+    for t in counted:
+        right = {p: sum(a["correct"] for a in t["attempts"][p]) for p in letters}
+        for p in letters:
+            rows[p]["correct"] += right[p]
+            rows[p]["attempts"] += len(t["attempts"][p])
+            if p in t["final"]:
+                before, after = t["attempts"][p][0]["correct"], t["final"][p]["correct"]
+                rows[p]["fixed"] += (not before) and after
+                rows[p]["gave_up"] += before and not after
+        for (a, b), wl in pairs.items():
+            wl[0] += right[a] > right[b]
+            wl[1] += right[b] > right[a]
+        for v in t["votes"]:
+            for p in v["pair"]:
+                rows[p]["peer_total"] += 1
+                rows[p]["peer_wins"] += v["winner"] == p
+            good = [p for p in v["pair"] if t["attempts"][p][0]["correct"]]
+            if len(good) == 1:
+                rows[v["judge"]]["judged_split"] += 1
+                rows[v["judge"]]["judged_right"] += v["winner"] == good[0]
+    return {"counted": len(counted), "rows": rows, "pairs": pairs}
+
+
+# ---------------------------------------------------------------- звіт
+
+def interest(task: dict) -> int:
+    """Менше число - цікавіша задача, вона йде у звіті вище."""
+    first = [rows[0] for rows in task.get("attempts", {}).values()]
+    changed = any(f["answer"] != task["attempts"][p][0]["answer"] for p, f in task.get("final", {}).items())
+    if changed:
+        return 0
+    if task["status"] == "disputed":
+        return 1
+    if len({a["correct"] for a in first}) > 1:
+        return 2
+    if first and not any(a["correct"] for a in first):
+        return 3
+    return {"ok": 4, "easy": 5, "failed": 6}[task["status"]]
+
+
+LABELS = ("змінили думку після дискусії", "еталон під сумнівом: усі відповіли однаково й інакше",
+          "перші відповіді розійшлися", "жодна не розв'язала з першої спроби", "помилки лише в повторах",
+          "усі все розв'язали", "збій, не зараховано")
+
+
+def esc(text: str, limit: int = 2000) -> str:
+    text = (text or "").strip()
+    cut = text[:limit] + (" …" if len(text) > limit else "")
+    return html.escape(cut, quote=False).replace("|", "&#124;")
+
+
+def share(part: int, total: int) -> str:
+    return f"{part}/{total} ({100 * part / total:.0f}%)" if total else "немає даних"
+
+
+def mark(entry: dict) -> str:
+    return f"{esc(entry['answer'] or '(немає)', 60)} {'✅' if entry['correct'] else '❌'}"
+
+
+def report(tasks: list[dict], players: dict, planned: int) -> str:
+    letters = list(players)
+    result = score(tasks, letters)
+    name = {p: players[p][1].split("/")[-1] for p in letters}
+    out = ["# Тест «Трійка»", "",
+           f"Задач: {len(tasks)} з {planned}, зараховано {result['counted']}. Укладач: {AUTHOR[1].split('/')[-1]}.", "",
+           "| Модель | Точність | Думка суперниць | Виправила | Здала позицію | Влучність як судді |",
+           "|---|---|---|---|---|---|"]
+    for p in letters:
+        r = result["rows"][p]
+        out.append(f"| {p}: {name[p]} | {share(r['correct'], r['attempts'])} | {share(r['peer_wins'], r['peer_total'])} "
+                   f"| {r['fixed']} | {r['gave_up']} | {share(r['judged_right'], r['judged_split'])} |")
+    out += ["", "| Пара | Рахунок задач | Висновок |", "|---|---|---|"]
+    for (a, b), (wins, losses) in result["pairs"].items():
+        if losses > wins:
+            a, b, wins, losses = b, a, losses, wins
+        p = stronger_probability(wins, losses)
+        out.append(f"| {name[a]} : {name[b]} | {wins}:{losses} | {verdict(p)} ({100 * p:.0f}%) |")
+    out += ["", "## Задачі (найцікавіші зверху)", ""]
+    for t in sorted(tasks, key=lambda t: (interest(t), t["number"])):
+        out += [f"### Задача {t['number']} · {t['type']}", f"**{LABELS[interest(t)]}**", "",
+                f"<blockquote><pre>{esc(t['question'])}</pre></blockquote>", "",
+                f"Еталон укладача: **{esc(t['reference'], 60)}**", ""]
+        if t["status"] == "failed":
+            out += [f"Причина збою: {esc(t['error'], 100)}", ""]
+            continue
+        out += ["| Модель | Три спроби | Після дискусії |", "|---|---|---|"]
+        for p in letters:
+            tries = " · ".join(mark(a) for a in t["attempts"][p])
+            out.append(f"| {p}: {name[p]} | {tries} | {mark(t['final'][p]) if p in t['final'] else '-'} |")
+        out.append("")
+        for v in t["votes"]:
+            x, y = v["pair"]
+            chose = f"обрала {name[v['winner']]}" if v["winner"] else "не визначилась"
+            out += [f"<details><summary>{name[v['judge']]} порівняла {name[x]} і {name[y]}: {chose}</summary>",
+                    "", f"<pre>{esc(v['reason'], 800)}</pre>", "</details>"]
+        for p in letters:
+            body = f"<pre>{esc(t['attempts'][p][0]['text'])}</pre>"
+            if p in t["final"]:
+                body += f"<p>Після дискусії:</p><pre>{esc(t['final'][p]['text'])}</pre>"
+            out += [f"<details><summary>Міркування {name[p]}</summary>", "", body, "</details>"]
+        out.append("")
+    return "\n".join(out) + "\n"
+
+
+# ---------------------------------------------------------------- запуск
+
+def pick_players(ask) -> dict:
+    """Перевірка «привіт»; замість однієї моделі, що мовчить, стає запасна."""
+    players, spare = {}, [BACKUP]
+    for letter, model in PLAYERS.items():
+        while True:
+            try:
+                ask(model, "Say hello in one word.", 0.0)
+                print(f"{letter} {model[1]}: відповідає", flush=True)
+                players[letter] = model
+                break
+            except Unavailable as e:
+                print(f"{letter} {model[1]}: {e}", flush=True)
+                if not spare:
+                    raise
+                model = spare.pop()
+    ask(AUTHOR, "Say hello in one word.", 0.0)
+    return players
+
+
+def main(argv=None, ask=chat) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tasks", type=int, default=5)
+    ap.add_argument("--lang", choices=sorted(LANGS), default="uk")
+    ap.add_argument("--out", default="duel_out")
+    args = ap.parse_args(argv)
+
+    missing = [env for env, _, _ in SERVICES.values() if not os.getenv(env, "").strip()]
+    if missing:
+        print("Немає секретів:", ", ".join(missing))
+        return 1
+    os.makedirs(args.out, exist_ok=True)
+    try:
+        players = pick_players(ask)
+    except Unavailable as e:
+        print("Не вдалося зібрати учасників:", e)
+        return 1
+
+    tasks: list[dict] = []
+    for number in range(args.tasks):
+        try:
+            task = make_task(number, args.lang, [t["question"] for t in tasks], ask)
+        except Unavailable as e:
+            print(f"Задача {number + 1}: не складена ({e})", flush=True)
+            continue
+        tasks.append(run_task(task, players, args.lang, ask))
+        print(f"Задача {number + 1}: {tasks[-1]['status']}", flush=True)
+        # після кожної задачі: якщо час вийде, готове не загубиться
+        with open(os.path.join(args.out, "report.md"), "w", encoding="utf-8") as f:
+            f.write(report(tasks, players, args.tasks))
+        with open(os.path.join(args.out, "results.json"), "w", encoding="utf-8") as f:
+            json.dump({"players": players, "author": AUTHOR, "tasks": tasks}, f, ensure_ascii=False, indent=1)
+    return 0 if any(t["status"] != "failed" for t in tasks) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
