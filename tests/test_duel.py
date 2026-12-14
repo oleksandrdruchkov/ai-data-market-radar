@@ -148,3 +148,9 @@ def test_chat_stops_after_two_empty_answers(monkeypatch, capsys):
         assert "порожня" in str(e)
     out = capsys.readouterr().out
     assert len(calls) == 2 and "спроба 2" in out and "secret" not in out
+
+
+def test_heading_before_answer_line():
+    assert duel.extract_answer("**Відповідь:**  \n\nANSWER: 9216") == "9216"
+    assert duel.extract_answer("**Відповідь:**\n\n**9216**") == "9216"
+    assert duel.extract_answer("ANSWER: answer: 7") == "7"
