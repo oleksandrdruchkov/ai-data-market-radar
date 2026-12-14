@@ -31,7 +31,8 @@ PLAYERS = {"A": ("groq", "openai/gpt-oss-120b"),
            "B": ("groq", "qwen/qwen3.8-27b"),
            "C": ("nvidia", "minimaxai/minimax-m3.1-flash")}
 BACKUP = ("nvidia", "stepfun-ai/step-5-preview")
-# та сама модель на NVIDIA не відповідала; тут 1 запит на задачу, денного ліміту вистачає\nAUTHOR = ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free")
+# та сама модель на NVIDIA не відповідала; тут 1 запит на задачу, денного ліміту вистачає
+AUTHOR = ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free")
 ATTEMPTS = 3
 CALL_TIMEOUT = 240  # секунд на один запит
 # підсумкове питання «хто розумніший»: безкоштовний ліміт Groq замалий для довгих запитів
