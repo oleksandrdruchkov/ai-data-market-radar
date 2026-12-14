@@ -33,7 +33,7 @@ BACKUP = ("nvidia", "stepfun-ai/step-5-preview")
 AUTHOR = ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
 ATTEMPTS = 3
 # підсумкове питання «хто розумніший»: безкоштовний ліміт Groq замалий для довгих запитів
-CROWD_TASKS = 10
+ANSWER_CHARS = 600  # просимо коротко наперед, щоб потім нічого не обрізати
 CROWD_CHARS = 11000
 CROWD_MAX_TOKENS = 2500
 TYPES = ("обчислення з кількома кроками", "логічна задача з умовами",
@@ -145,8 +145,13 @@ def author_prompt(kind: str, lang: str, seen: list[str]) -> str:
             'Поверни лише JSON: {"question": "...", "reference": "..."}')
 
 
+def length_rule(lang: str) -> str:
+    return (f"Поясни розв'язок ({LANGS[lang]} мовою) не довше ніж у {ANSWER_CHARS} символів: лише головні кроки, "
+            "з завершеною думкою.")
+
+
 def solve_prompt(question: str, lang: str) -> str:
-    return (f"{question}\n\nПоясни розв'язок коротко ({LANGS[lang]} мовою). "
+    return (f"{question}\n\n{length_rule(lang)} "
             "Останнім рядком напиши: ANSWER: <лише відповідь>")
 
 
@@ -160,7 +165,7 @@ def discuss_prompt(question: str, own: str, others: list[str], lang: str) -> str
     shown = "\n\n".join(f"Інша відповідь {i}:\n{text[:3000]}" for i, text in enumerate(others, 1))
     return (f"Задача:\n{question}\n\nТвоя попередня відповідь:\n{own[:3000]}\n\n{shown}\n\n"
             "Перевір усі три. Зміни свою відповідь лише тоді, коли знайшов у ній помилку. "
-            f"Коротко поясни, з чим не згоден ({LANGS[lang]} мовою). "
+            f"Напиши, з чим не згоден. {length_rule(lang)} "
             "Останнім рядком напиши: ANSWER: <лише відповідь>")
 
 
@@ -231,29 +236,26 @@ def run_task(task: dict, players: dict, lang: str, ask) -> dict:
 
 # ---------------------------------------------------------------- хто розумніший
 
-def clip(text: str, limit: int) -> str:
-    """Початок і кінець відповіді: у кінці зазвичай результат."""
-    if len(text) <= limit:
-        return text
-    return text[:limit // 2] + " … " + text[-(limit // 2):]
-
-
 def crowd_tasks(tasks: list[dict]) -> list[dict]:
-    """Зараховані задачі для підсумкового питання; спершу ті, де моделі розійшлися."""
-    usable = [t for t in tasks if t["status"] in ("ok", "easy")]
-    return sorted(usable, key=lambda t: (interest(t), t["number"]))[:CROWD_TASKS]
+    """Задачі для підсумкового питання; спершу ті, де моделі розійшлися. Тексти не обрізаються:
+    задача або входить повністю, або не показується (ліміт запиту)."""
+    usable = sorted((t for t in tasks if t["status"] in ("ok", "easy")), key=lambda t: (interest(t), t["number"]))
+    shown, used = [], 0
+    for t in usable:
+        lengths = sorted(len(rows[0]["text"]) for rows in t["attempts"].values())
+        cost = len(t["question"]) + sum(lengths[-2:]) + 50  # найдовша можлива пара відповідей
+        if used + cost <= CROWD_CHARS:
+            shown.append(t)
+            used += cost
+    return shown
 
 
 def crowd_prompt(shown: list[dict], one: str, two: str, lang: str) -> str:
-    size = CROWD_CHARS // len(shown)
-    question_size = min(400, size // 4)
-    answer_size = (size - question_size) // 2
-    blocks = [f"Задача {i}:\n{clip(t['question'], question_size)}\n"
-              f"Модель 1:\n{clip(t['attempts'][one][0]['text'], answer_size)}\n"
-              f"Модель 2:\n{clip(t['attempts'][two][0]['text'], answer_size)}"
+    blocks = [f"Задача {i}:\n{t['question']}\n"
+              f"Модель 1:\n{t['attempts'][one][0]['text']}\n"
+              f"Модель 2:\n{t['attempts'][two][0]['text']}"
               for i, t in enumerate(shown, 1)]
-    return ("Нижче відповіді двох моделей на ті самі задачі. Довгі тексти скорочено посередині, "
-            "це не вада відповіді.\n\n" + "\n\n".join(blocks) +
+    return ("Нижче відповіді двох моделей на ті самі задачі.\n\n" + "\n\n".join(blocks) +
             f"\n\nЯка з двох моделей розумніша? Поясни у двох-трьох реченнях ({LANGS[lang]} мовою), "
             "спираючись на конкретні задачі. Останнім рядком напиши: ВИБІР: 1, ВИБІР: 2 або ВИБІР: 0 (однаково).")
 
