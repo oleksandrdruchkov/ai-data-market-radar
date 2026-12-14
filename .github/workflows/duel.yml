@@ -33,6 +33,7 @@ jobs:
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           TASKS: ${{ inputs.tasks }}
           LANG_CODE: ${{ inputs.lang }}
           PYTHONUNBUFFERED: '1'

@@ -98,6 +98,7 @@ def test_failure_is_not_a_wrong_answer():
 def test_main_writes_report_and_uses_backup(tmp_path, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "k")
     monkeypatch.setenv("NVIDIA_API_KEY", "k")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     base = fake_ask({A: "4", C: "<b>|", duel.BACKUP[1]: "4"})
 
     def ask(model, prompt, temperature, **kw):
@@ -135,3 +136,15 @@ def test_crowd_swap_and_prompt_size():
     assert "я" * 9000 not in prompts[0] and "…" not in prompts[0]
     assert prompts[0].count("я" * 600) == 2 * len(duel.crowd_tasks(many)) > 0
     assert str(duel.ANSWER_CHARS) in duel.solve_prompt("q", "uk")
+
+
+def test_chat_stops_after_two_empty_answers(monkeypatch, capsys):
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    calls = []
+    try:
+        duel.chat(("groq", "x/m"), "secret", 0, post=lambda *a, **k: calls.append(1) or Reply(200, ""),
+                  sleep=lambda s: None)
+    except duel.Unavailable as e:
+        assert "порожня" in str(e)
+    out = capsys.readouterr().out
+    assert len(calls) == 2 and "спроба 2" in out and "secret" not in out

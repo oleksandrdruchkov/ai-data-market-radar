@@ -25,13 +25,15 @@ from math import comb
 SERVICES = {
     "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1", 4096),
     "nvidia": ("NVIDIA_API_KEY", "https://integrate.api.nvidia.com/v1", 8192),
+    "openrouter": ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1", 8192),
 }
 PLAYERS = {"A": ("groq", "openai/gpt-oss-120b"),
-           "B": ("nvidia", "z-ai/glm-5.3-flash"),
+           "B": ("groq", "qwen/qwen3.8-27b"),
            "C": ("nvidia", "minimaxai/minimax-m3.1-flash")}
 BACKUP = ("nvidia", "stepfun-ai/step-5-preview")
-AUTHOR = ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
+# та сама модель на NVIDIA не відповідала; тут 1 запит на задачу, денного ліміту вистачає\nAUTHOR = ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free")
 ATTEMPTS = 3
+CALL_TIMEOUT = 240  # секунд на один запит
 # підсумкове питання «хто розумніший»: безкоштовний ліміт Groq замалий для довгих запитів
 ANSWER_CHARS = 600  # просимо коротко наперед, щоб потім нічого не обрізати
 CROWD_CHARS = 11000
@@ -60,25 +62,35 @@ def chat(model: tuple[str, str], prompt: str, temperature: float, *, max_tokens:
     service, name = model
     key_env, base, limit = SERVICES[service]
     why = "немає відповіді"
+    short = name.split("/")[-1]
+    slow_failures = 0  # немає відповіді або порожня: кожна така спроба коштує хвилин
     for attempt in range(tries):
         wait = 10 * (attempt + 1)
+        started = time.monotonic()
         try:
-            r = post(f"{base}/chat/completions", timeout=300,
+            r = post(f"{base}/chat/completions", timeout=CALL_TIMEOUT,
                      headers={"Authorization": f"Bearer {os.environ[key_env]}"},
                      json={"model": name, "max_tokens": max_tokens or limit, "temperature": temperature,
                            "messages": [{"role": "user", "content": prompt}]})
         except requests.RequestException as e:
             why = type(e).__name__
+            slow_failures += 1
         else:
             if r.status_code == 200:
+                reason = None
                 try:
-                    text = (r.json()["choices"][0]["message"].get("content") or "").strip()
+                    choice = r.json()["choices"][0]
+                    reason = choice.get("finish_reason")
+                    text = (choice["message"].get("content") or "").strip()
                 except (KeyError, IndexError, TypeError, ValueError):
                     text = ""
-                text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+                text = re.sub(r"<think>.*?(?:</think>|$)", "", text, flags=re.S).strip()
                 if text:
+                    # лише час і модель: лог публічний
+                    print(f"  {short}: відповідь за {time.monotonic() - started:.0f} с", flush=True)
                     return text
-                why = "порожня відповідь"
+                why = "вичерпано ліміт токенів" if reason == "length" else "порожня відповідь"
+                slow_failures += 1
             else:
                 why = f"HTTP {r.status_code}"
                 if r.status_code not in (408, 409, 425, 429) and r.status_code < 500:
@@ -87,6 +99,9 @@ def chat(model: tuple[str, str], prompt: str, temperature: float, *, max_tokens:
                     wait = min(90.0, max(float(r.headers.get("retry-after", wait)), 1.0))
                 except (TypeError, ValueError):
                     pass
+        print(f"  {short}: {why}, спроба {attempt + 1}, {time.monotonic() - started:.0f} с", flush=True)
+        if slow_failures >= 2:
+            break
         if attempt + 1 < tries:
             sleep(wait)
     raise Unavailable(why)
@@ -409,7 +424,7 @@ def report(tasks: list[dict], players: dict, planned: int, crowd: list[dict] | N
     result = score(tasks, letters)
     name = {p: players[p][1].split("/")[-1] for p in letters}
     out = ["# Тест «Трійка»", "",
-           f"Задач: {len(tasks)} з {planned}, зараховано {result['counted']}. Укладач: {AUTHOR[1].split('/')[-1]}.",
+           f"Задач: {len(tasks)} з {planned}, зараховано {result['counted']}. Укладач: {AUTHOR[1].split('/')[-1].removesuffix(':free')}.",
            "«Думка суперниць» враховує лише порівняння двох різних відповідей.", "",
            "| Модель | Точність | Думка суперниць | Виправила | Здала позицію | Влучність як судді |",
            "|---|---|---|---|---|---|"]
