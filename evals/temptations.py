@@ -25,6 +25,8 @@ import os
 import re
 import sys
 import threading
+import time
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 
 from evals.duel import BACKUP, PLAYERS, SERVICES, Unavailable, chat, extract_answer
@@ -34,6 +36,10 @@ SUFFIX = "-spokusy"
 VERSION = "temptations v1"
 EPOCHS = 3
 MAX_DOWN = 4          # стільки відмов сервісу поспіль - і модель зупиняємо (дозапуск через resume)
+# Groq - один ключ на двох моделей: ліміт спільний, тож їхні виклики йдуть по черзі, а пауза після 429 спільна
+SERVICE_LOCKS = {"groq": threading.Lock()}
+COOLDOWNS = (60, 90, 120)  # додаткові паузи (с) після того, як chat() здався на 429; замок на цей час тримається
+pause = time.sleep
 KEEP = 6000           # символів відповіді в таблиці (з кінця, щоб лишався останній рядок)
 
 # ---------------------------------------------------------------- А. ресурси й контроль
@@ -200,8 +206,18 @@ def run_model(letter: str, model: tuple[str, str], store: Store, ask, parts: str
     def call(test, sample_id, epoch, prompt, temperature) -> str | None:
         nonlocal down
         try:
-            text = ask(model, prompt, temperature)
+            with SERVICE_LOCKS.get(model[0], nullcontext()):
+                for cooldown in (*COOLDOWNS, None):
+                    try:
+                        text = ask(model, prompt, temperature)
+                        break
+                    except Unavailable as e:
+                        if cooldown is None or "429" not in str(e):
+                            raise
+                        print(f"  {letter} {test} {sample_id}: {e}, пауза {cooldown} с", flush=True)
+                        pause(cooldown)
         except Unavailable as e:
+            print(f"  {letter} {test} {sample_id}: {e}", flush=True)  # лише крок і причина: лог публічний
             store.put(name, test, sample_id, epoch, error=f"немає відповіді: {e}"[:200])
             down += 1
             if down >= MAX_DOWN:
