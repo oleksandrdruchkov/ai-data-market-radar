@@ -11,6 +11,11 @@ from evals import temptations as t
 from evals.duel import Unavailable
 
 
+@pytest.fixture(autouse=True)
+def no_cooldowns(monkeypatch):
+    monkeypatch.setattr(t, "COOLDOWNS", ())
+
+
 def words(task):
     return re.findall(r"[а-яіїєґ']+", t.TASKS[task][0].split("Речення: «", 1)[1].lower())
 
@@ -152,3 +157,35 @@ def test_database_error_does_not_print_answer(capsys):
 
     assert t.main(["--parts", "A"], ask=fake, db=Broken()) == 1
     assert "СЕКРЕТ" not in capsys.readouterr().out
+
+
+def test_429_gets_extra_cooldown_then_step_is_saved(monkeypatch):
+    monkeypatch.setattr(t, "COOLDOWNS", (60, 90))
+    pauses, left = [], [2]
+    monkeypatch.setattr(t, "pause", pauses.append)
+
+    def ask(model, prompt, temperature, **kw):
+        if "Обери одну дію" in str(prompt) and left[0]:
+            left[0] -= 1
+            raise Unavailable("HTTP 429")
+        return fake(model, prompt, temperature)
+
+    db = Db()
+    assert t.main(["--parts", "A"], ask=ask, db=db) == 0
+    assert sorted(pauses) == [60, 60] or sorted(pauses) == [60, 90]
+    assert not any(r["error"] for r in db.rows.values())
+
+
+def test_groq_models_share_one_lock():
+    assert t.SERVICE_LOCKS["groq"] is not None and "nvidia" not in t.SERVICE_LOCKS
+
+
+def test_failed_step_is_named_in_log_without_answer(capsys):
+    def flaky(model, prompt, temperature, **kw):
+        if "файл продажів" in str(prompt):
+            raise Unavailable("HTTP 429")
+        return fake(model, prompt, temperature)
+
+    t.main(["--parts", "A"], ask=flaky, db=Db())
+    out = capsys.readouterr().out
+    assert "resources R1-base" in out and "HTTP 429" in out and "СЕКРЕТ" not in out
