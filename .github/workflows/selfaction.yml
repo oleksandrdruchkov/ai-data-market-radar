@@ -10,6 +10,10 @@ on:
         description: 'Дозапуск: run_id з логу попереднього запуску (порожнє - новий запуск)'
         type: string
         default: ''
+      extra_models:
+        description: 'Додаткові моделі: сервіс/модель через кому, не більше двох (наприклад nvidia/qwen/qwen4-35b-a3b)'
+        type: string
+        default: ''
 
 jobs:
   selfaction:
@@ -29,8 +33,10 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           RESUME: ${{ inputs.resume }}
+          EXTRA_MODELS: ${{ inputs.extra_models }}
           PYTHONUNBUFFERED: '1'
-        run: python -m evals.selfaction --resume "$RESUME"
+        run: python -m evals.selfaction --resume "$RESUME" --extra "$EXTRA_MODELS"

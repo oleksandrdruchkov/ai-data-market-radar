@@ -11,6 +11,11 @@ jobs:
   run-pipeline:
     runs-on: ubuntu-latest
 
+    # Конвеєр лише читає код; issues: write потрібне єдиному кроку - сповіщенню про нові безкоштовні моделі
+    permissions:
+      contents: read
+      issues: write
+
     # Спільні змінні для всіх кроків.
     # SUPABASE_KEY має бути ключем service_role (див. sql/002_rls_new_tables.sql).
     env:
@@ -86,6 +91,7 @@ jobs:
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python -m collectors.free_models
 
       - name: System cards - leaders' actions beyond bounds (auto-verified)

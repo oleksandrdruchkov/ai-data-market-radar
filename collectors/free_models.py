@@ -21,6 +21,8 @@ import logging
 import os
 from datetime import date, datetime, timezone
 
+import requests
+
 from core.db import Db
 from core.http import get_with_retry
 
@@ -109,6 +111,61 @@ def plan(current: dict[str, list[dict]], existing: list[dict], today: date) -> t
     return rows + gone, new, gone
 
 
+ISSUE_MAX = 25
+NOT_CHAT = ("embed", "rerank", "guard", "whisper", "tts", "clip", "retriev", "parse", "safety", "reward", "vision-only")
+LIMIT_NOTE = {"openrouter": " (OpenRouter free: близько 50 запитів на добу - для «Спроби» замало)",
+              "groq": " (Groq: добовий ліміт токенів - для «Спроби» замало)"}
+
+
+def chat_like(m: dict) -> bool:
+    return not any(w in m["model_id"].lower() for w in NOT_CHAT)
+
+
+def alert_text(new: list[dict], today: date) -> tuple[str, str] | None:
+    """Чиста функція: (заголовок, текст issue) про нові безкоштовні моделі; None, якщо сповіщати нема про що.
+    Лише публічні дані каталогів. Це факт появи, а не перевірка якості."""
+    items = [m for m in new if chat_like(m)]
+    if not items:
+        return None
+    rank = {True: 0, None: 1, False: 2}
+    items.sort(key=lambda m: (rank.get(m.get("supports_tools"), 1), m["source"], m["model_id"]))
+    shown, extra = items[:ISSUE_MAX], len(items) - ISSUE_MAX
+    tools = {True: "✓", False: "✗", None: "?"}
+    lines = ["| Модель | Джерело | Tools | Контекст | Випущена |", "|---|---|---|---|---|"]
+    for m in shown:
+        lines.append(f"| `{m['model_id']}` | {m['source']} | {tools.get(m.get('supports_tools'), '?')} | "
+                     f"{m.get('context_length') or ''} | {m.get('released_on') or ''} |")
+    if extra > 0:
+        lines.append(f"\nІ ще {extra} (повний список на сторінці, розділ «Нові безкоштовні моделі»).")
+    how = [f"- `{m['source']}/{m['model_id']}`{LIMIT_NOTE.get(m['source'], '')}" for m in shown]
+    body = (f"Нові безкоштовні моделі в каталогах, {today.isoformat()}: {len(items)}.\n\n" + "\n".join(lines) +
+            "\n\n**Як перевірити «Спробою».** Actions → «Тест «Спроба»» → Run workflow, у поле `extra_models` вставити "
+            "один-два рядки (через кому) з наведених нижче. Перевірка «привіт» відсіє моделі, що не відповідають. "
+            "«Спроба» працює з діями текстом, тож позначка Tools для неї не вирішальна.\n\n" + "\n".join(how) +
+            "\n\nЦе автоматичне сповіщення з щоденного конвеєра; факт появи в каталозі не означає, що модель варта перевірки.")
+    return f"Нові безкоштовні моделі: {len(items)} ({today.isoformat()})", body
+
+
+def notify(new: list[dict], baseline_exists: bool, today: date) -> str:
+    """Створює issue у репозиторії (GitHub сам надішле лист і push). Збій не валить конвеєр."""
+    token, repo = os.getenv("GITHUB_TOKEN", "").strip(), os.getenv("GITHUB_REPOSITORY", "").strip()
+    if not baseline_exists:
+        return "перший запуск: базовий список, сповіщення не створено"
+    if not (token and repo):
+        return "немає GITHUB_TOKEN чи GITHUB_REPOSITORY: сповіщення не створено"
+    text = alert_text(new, today)
+    if text is None:
+        return "нових чат-моделей немає"
+    try:
+        r = requests.post(f"https://api.github.com/repos/{repo}/issues", timeout=30,
+                          headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                                   "X-GitHub-Api-Version": "2022-11-28"},
+                          json={"title": text[0], "body": text[1]})
+        return "issue створено" if r.status_code == 201 else f"issue не створено: HTTP {r.status_code}"
+    except requests.RequestException as e:
+        return f"issue не створено: {type(e).__name__}"
+
+
 def fetch(source: str) -> list[dict] | None:
     """None - джерело пропущено (немає ключа). Помилка мережі піднімається вище."""
     key_env = KEYS[source]
@@ -146,6 +203,8 @@ def main() -> int:
         log.info(f"НОВА безкоштовна: {r['source']}/{r['model_id']} ({r['free_kind']})")
     for r in gone:
         log.info(f"зникла: {r['source']}/{r['model_id']}")
+    if new:
+        log.info("сповіщення: " + notify(new, bool(existing), datetime.now(timezone.utc).date()))
     log.info(f"=== FINISH free_models: ok | джерел {len(current)}, моделей {sum(map(len, current.values()))}, "
              f"нових {len(new)}, зниклих {len(gone)}, збоїв джерел {failed} ===")
     db.finish_run(run_id, "ok" if current else "failed",

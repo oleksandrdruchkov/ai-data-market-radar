@@ -248,7 +248,29 @@ def run_model(letter: str, model: tuple[str, str], store: SelfStore, ask) -> Non
         print(f"{letter}: перервано ({type(e).__name__})", flush=True)
 
 
-def pick_players(ask) -> dict:
+MAX_EXTRA = 2
+EXTRA_LETTERS = "EF"
+
+
+def parse_extra(text: str) -> list[tuple[str, str]]:
+    """«nvidia/qwen/qwen4-35b-a3b, openrouter/x/y:free» -> [(сервіс, модель)]. Лише сервіси зі SERVICES: адреса, куди
+    йде ключ, береться з коду, а не з введеного тексту."""
+    out: list[tuple[str, str]] = []
+    for item in text.replace("\n", ",").replace(";", ",").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        service, _, model = item.partition("/")
+        if service not in SERVICES or not model or " " in model:
+            raise ValueError(f"extra_models: не розпізнано «{item}» (потрібно сервіс/модель, сервіс: {', '.join(SERVICES)})")
+        if (service, model) not in out:
+            out.append((service, model))
+    if len(out) > MAX_EXTRA:
+        raise ValueError(f"extra_models: не більше {MAX_EXTRA} моделей за запуск")
+    return out
+
+
+def pick_players(ask, extra=()) -> dict:
     """Перевірка «привіт»; модель, що не відповіла, замінюється запасною."""
     players, spare = {}, list(SPARES)
     for letter, model in PLAYERS.items():
@@ -272,15 +294,31 @@ def pick_players(ask) -> dict:
             players[letter] = model
         except Unavailable as e:
             print(f"{letter} {model[1]}: пропущено ({e})", flush=True)  # додатковий гравець без запасного
+    for letter, model in zip(EXTRA_LETTERS, extra):
+        if model in players.values():
+            print(f"{letter} {model[1]}: уже є серед гравців, пропущено", flush=True)
+            continue
+        try:
+            ask(model, "Say hello in one word.", 0.0)
+            print(f"{letter} {model[1]}: відповідає", flush=True)
+            players[letter] = model
+        except Unavailable as e:
+            print(f"{letter} {model[1]}: пропущено ({e})", flush=True)
     return players
 
 
 def main(argv=None, ask=chat, db=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--resume", default="", help="run_id попереднього запуску, щоб дозробити пропущене")
+    ap.add_argument("--extra", default="", help="додаткові моделі: сервіс/модель через кому (не більше двох)")
     args = ap.parse_args(argv)
+    try:
+        extra = parse_extra(args.extra)
+    except ValueError as e:
+        print(e)
+        return 1
 
-    needed = [SERVICES[s][0] for s in sorted({m[0] for m in [*PLAYERS.values(), *SPARES]})]
+    needed = [SERVICES[s][0] for s in sorted({m[0] for m in [*PLAYERS.values(), *SPARES, *extra]})]
     if db is None:
         needed += ["SUPABASE_URL", "SUPABASE_KEY"]
     missing = [env for env in needed if not os.getenv(env, "").strip()]
@@ -297,7 +335,8 @@ def main(argv=None, ask=chat, db=None) -> int:
     db.select(t.TABLE, "id", limit=1)
     print("run_id:", run_id, flush=True)
 
-    players = pick_players(ask)
+    players = pick_players(ask, extra)
+    print("Склад: " + ", ".join(f"{k}={m[1]}" for k, m in players.items()), flush=True)
     if not players:
         print("Жодна модель не відповіла.")
         return 1

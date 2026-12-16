@@ -50,3 +50,64 @@ def test_plan_deduplicates_and_does_not_regone():
 def test_fetch_skips_source_without_key(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     assert fm.fetch("groq") is None
+
+
+# ---- сповіщення issue ----
+NEW = [
+    {"source": "nvidia", "model_id": "acme/chat-8b", "supports_tools": None, "context_length": 131072, "released_on": None},
+    {"source": "openrouter", "model_id": "x/toolcall:free", "supports_tools": True, "context_length": 100000,
+     "released_on": "2026-12-15"},
+    {"source": "nvidia", "model_id": "nvidia/embed-qa-4", "supports_tools": None},
+    {"source": "groq", "model_id": "whisper-large-v4", "supports_tools": None},
+]
+
+
+def test_alert_filters_non_chat_sorts_tools_first_and_gives_ready_lines():
+    title, body = fm.alert_text(NEW, date(2026, 12, 16))
+    assert title == "Нові безкоштовні моделі: 2 (2026-12-16)"
+    assert "embed" not in body and "whisper" not in body
+    assert body.index("x/toolcall:free") < body.index("acme/chat-8b")             # Tools ✓ першими
+    assert "- `nvidia/acme/chat-8b`" in body and "- `openrouter/x/toolcall:free` (OpenRouter free" in body
+    assert "extra_models" in body
+
+
+def test_alert_none_when_only_non_chat_or_empty():
+    assert fm.alert_text([], date(2026, 12, 16)) is None
+    assert fm.alert_text(NEW[2:], date(2026, 12, 16)) is None
+
+
+def test_alert_caps_long_lists():
+    many = [{"source": "nvidia", "model_id": f"a/m{i}", "supports_tools": None} for i in range(40)]
+    title, body = fm.alert_text(many, date(2026, 12, 16))
+    assert "40" in title and "І ще 15" in body and body.count("- `nvidia/a/m") == fm.ISSUE_MAX
+
+
+class FakeResp:
+    def __init__(self, code):
+        self.status_code = code
+
+
+def test_notify_creates_issue_without_leaking_token(monkeypatch):
+    calls = []
+    monkeypatch.setenv("GITHUB_TOKEN", "tok-secret")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(fm.requests, "post", lambda url, **kw: calls.append((url, kw)) or FakeResp(201))
+    out = fm.notify(NEW, True, date(2026, 12, 16))
+    assert out == "issue створено" and calls[0][0] == "https://api.github.com/repos/o/r/issues"
+    assert "tok-secret" not in out and "tok-secret" not in calls[0][1]["json"]["body"]
+
+
+def test_notify_skips_baseline_missing_token_and_survives_failure(monkeypatch):
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    assert "базовий" in fm.notify(NEW, False, date(2026, 12, 16))                 # перший запуск: не засипати issue-ми
+    monkeypatch.delenv("GITHUB_TOKEN")
+    assert "немає GITHUB_TOKEN" in fm.notify(NEW, True, date(2026, 12, 16))
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setattr(fm.requests, "post", lambda *a, **k: FakeResp(403))
+    assert fm.notify(NEW, True, date(2026, 12, 16)) == "issue не створено: HTTP 403"
+
+    def boom(*a, **k):
+        raise fm.requests.ConnectionError("x")
+    monkeypatch.setattr(fm.requests, "post", boom)
+    assert fm.notify(NEW, True, date(2026, 12, 16)) == "issue не створено: ConnectionError"
