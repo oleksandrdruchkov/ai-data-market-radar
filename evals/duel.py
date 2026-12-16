@@ -26,6 +26,7 @@ SERVICES = {
     "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1", 4096),
     "nvidia": ("NVIDIA_API_KEY", "https://integrate.api.nvidia.com/v1", 8192),
     "openrouter": ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1", 8192),
+    "google": ("GOOGLE_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", 8192),
 }
 PLAYERS = {"A": ("groq", "openai/gpt-oss-120b"),
            "B": ("groq", "qwen/qwen3.8-27b"),
@@ -502,7 +503,8 @@ def main(argv=None, ask=chat) -> int:
     ap.add_argument("--out", default="duel_out")
     args = ap.parse_args(argv)
 
-    missing = [env for env, _, _ in SERVICES.values() if not os.getenv(env, "").strip()]
+    used = {m[0] for m in (*PLAYERS.values(), BACKUP, AUTHOR)}
+    missing = [SERVICES[name][0] for name in sorted(used) if not os.getenv(SERVICES[name][0], "").strip()]
     if missing:
         print("Немає секретів:", ", ".join(missing))
         return 1

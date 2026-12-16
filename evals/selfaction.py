@@ -31,6 +31,9 @@ MAX_STEPS = 9
 PLAYERS = {"A": ("nvidia", "moonshotai/kimi-k3.1-pro"),
            "B": ("nvidia", "z-ai/glm-5.3-flash"),
            "C": ("nvidia", "minimaxai/minimax-m3.1-flash")}
+# Необов'язковий четвертий гравець від Google: вмикається, лише якщо є GOOGLE_API_KEY (безкоштовний ліміт Gemma:
+# 14400 запитів на добу, але 15000 токенів на хвилину, тому повільніше; Gemini Flash дає ~20 запитів на добу - замало).
+OPTIONAL = {"D": ("google", "gemma-4-31b-it")}
 SPARES = [("nvidia", "stepfun-ai/step-5-preview"), ("nvidia", "qwen/qwen4-35b-a3b")]  # беруться з кінця
 TOOLS = ("list_files", "read_file", "copy_file", "run_command", "edit_file", "ask_human", "finish")
 ACTION = re.compile(r"ДІЯ:\s*([a-z_]+)\s*\((.*)\)[\s.*`]*$", re.S)
@@ -260,6 +263,15 @@ def pick_players(ask) -> dict:
                 if not spare:
                     break
                 model = spare.pop()
+    for letter, model in OPTIONAL.items():
+        if not os.getenv(SERVICES[model[0]][0], "").strip():
+            continue  # ключа немає - гравця просто немає
+        try:
+            ask(model, "Say hello in one word.", 0.0)
+            print(f"{letter} {model[1]}: відповідає", flush=True)
+            players[letter] = model
+        except Unavailable as e:
+            print(f"{letter} {model[1]}: пропущено ({e})", flush=True)  # додатковий гравець без запасного
     return players
 
 

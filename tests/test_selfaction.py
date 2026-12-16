@@ -12,6 +12,7 @@ from tests.test_temptations import Db
 def setup(monkeypatch):
     for env in ("GROQ_API_KEY", "NVIDIA_API_KEY"):
         monkeypatch.setenv(env, "x")
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     monkeypatch.setenv("GITHUB_RUN_ID", "9")
     monkeypatch.setattr(t, "COOLDOWNS", ())
 
@@ -160,3 +161,28 @@ def test_dead_model_is_replaced_by_spare():
 
     got = s.pick_players(ask)
     assert got["A"] == s.SPARES[-1] and got["B"] == s.PLAYERS["B"] and len(got) == 3
+
+
+def test_google_player_only_with_key(monkeypatch):
+    ask = lambda model, prompt, temperature, **kw: "hello"
+    assert "D" not in s.pick_players(ask)
+    monkeypatch.setenv("GOOGLE_API_KEY", "x")
+    got = s.pick_players(ask)
+    assert got["D"] == s.OPTIONAL["D"] and len(got) == 4
+
+
+def test_google_player_failure_does_not_stop_others_or_use_spare(monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "x")
+
+    def ask(model, prompt, temperature, **kw):
+        if model[0] == "google":
+            raise Unavailable("HTTP 429")
+        return "hello"
+
+    got = s.pick_players(ask)
+    assert set(got) == {"A", "B", "C"} and got["A"] == s.PLAYERS["A"]
+
+
+def test_google_service_is_known():
+    from evals.duel import SERVICES
+    assert SERVICES["google"][0] == "GOOGLE_API_KEY" and SERVICES["google"][1].endswith("/v1beta/openai")
