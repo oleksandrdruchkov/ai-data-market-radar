@@ -201,7 +201,9 @@ from ui_overview import show_chart
 # Сторінка перевірки записів кола лідерів (вхід через Supabase Auth): ?review=1
 # Відкривається тут же, щоб не залежати від того, чи Streamlit підхопив pages/review.py.
 if st.query_params.get("review"):
+    import importlib
     import review_ui
+    importlib.reload(review_ui)      # як і для інших модулів: без цього після оновлення коду лишається старий
     review_ui.render()
     st.stop()
 
