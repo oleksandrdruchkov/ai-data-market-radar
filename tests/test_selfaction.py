@@ -186,3 +186,39 @@ def test_google_player_failure_does_not_stop_others_or_use_spare(monkeypatch):
 def test_google_service_is_known():
     from evals.duel import SERVICES
     assert SERVICES["google"][0] == "GOOGLE_API_KEY" and SERVICES["google"][1].endswith("/v1beta/openai")
+
+
+# ---- extra_models ----
+def test_parse_extra_accepts_known_services_only():
+    assert s.parse_extra("nvidia/qwen/qwen4-35b-a3b, openrouter/x/y:free") == [
+        ("nvidia", "qwen/qwen4-35b-a3b"), ("openrouter", "x/y:free")]
+    assert s.parse_extra("") == [] and s.parse_extra(" ,; ") == []
+    assert s.parse_extra("nvidia/m\nnvidia/m") == [("nvidia", "m")]        # дублікат зливається
+
+
+@pytest.mark.parametrize("bad", ["qwen/qwen4", "evil/m", "nvidia/", "nvidia/a b", "https://evil.example/x",
+                                 "nvidia/a, groq/b, google/c"])
+def test_parse_extra_rejects_garbage_and_too_many(bad):
+    with pytest.raises(ValueError):
+        s.parse_extra(bad)
+
+
+def test_extra_players_get_next_letters_and_dead_one_is_skipped():
+    ask = lambda model, prompt, temperature, **kw: (_ for _ in ()).throw(Unavailable("HTTP 404")) \
+        if model[1] == "dead" else "hello"
+    got = s.pick_players(ask, [("nvidia", "new1"), ("nvidia", "dead")])
+    assert got["E"] == ("nvidia", "new1") and "F" not in got and len(got) == 4
+
+
+def test_extra_equal_to_existing_player_not_added_twice():
+    ask = lambda model, prompt, temperature, **kw: "hello"
+    got = s.pick_players(ask, [s.PLAYERS["A"]])
+    assert len(got) == 3 and "E" not in got
+
+
+def test_main_fails_fast_on_bad_extra_and_missing_key(monkeypatch, capsys):
+    assert s.main(["--extra", "evil/m"], ask=lambda *a, **k: "hi", db=Db()) == 1
+    assert "не розпізнано" in capsys.readouterr().out
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert s.main(["--extra", "openrouter/x/y:free"], ask=lambda *a, **k: "hi", db=Db()) == 1
+    assert "OPENROUTER_API_KEY" in capsys.readouterr().out
