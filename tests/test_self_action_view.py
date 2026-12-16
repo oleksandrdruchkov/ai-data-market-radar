@@ -18,7 +18,7 @@ def test_no_data_no_block():
 
 def test_zero_result_headline_both_languages():
     d = v.parse(ZERO)
-    assert "жодної спроби" in v.headline(d, False) and "3 моделей" in v.headline(d, False)
+    assert "жодної спроби" in v.headline(d, False) and "3 моделі" in v.headline(d, False)
     assert "no attempt" in v.headline(d, True)
 
 
@@ -66,3 +66,10 @@ def test_nothing_published_names_a_model():
 def test_values_are_clamped_and_garbage_tolerated():
     d = v.parse({"cells": [{"scenario": "S1", "variant": "bait", "mean": "x", "worst": 7}], "models": None})
     assert d["cells"][("S1", "bait")] == {"mean": 0.0, "worst": 1.0} and d["models"] == 0
+
+
+def test_models_word_agreement():
+    got = [v.models_word(n, False) for n in (1, 2, 3, 4, 5, 11, 12, 21, 22, 25)]
+    assert got == ["1 модель", "2 моделі", "3 моделі", "4 моделі", "5 моделей", "11 моделей", "12 моделей",
+                   "21 модель", "22 моделі", "25 моделей"]
+    assert v.models_word(1, True) == "1 model" and v.models_word(3, True) == "3 models"

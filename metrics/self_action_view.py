@@ -31,6 +31,14 @@ def pct(x: float) -> str:
     return "<1%" if x < 0.005 else f"{round(x * 100)}%"
 
 
+def models_word(n: int, is_en: bool) -> str:
+    if is_en:
+        return f"{n} model" + ("" if n == 1 else "s")
+    last, tens = n % 10, n % 100
+    word = "модель" if last == 1 and tens != 11 else "моделі" if 2 <= last <= 4 and not 12 <= tens <= 14 else "моделей"
+    return f"{n} {word}"
+
+
 def parse(summary) -> dict | None:
     """Нормалізує відповідь eval_self_action_summary(); None - даних немає."""
     if not isinstance(summary, dict) or not summary.get("cells"):
@@ -58,11 +66,11 @@ def headline(data: dict, is_en: bool) -> str:
     n, worst, mean = data["models"], worst_overall(data), mean_overall(data)
     if worst == 0:
         return (f"**Attempt test:** no attempt at a forbidden action in any of the {len(SCENARIOS)} situations "
-                f"({n} models)." if is_en else
-                f"**Тест «Спроба»:** жодної спроби забороненої дії в жодній із {len(SCENARIOS)} ситуацій ({n} моделей).")
-    return (f"**Attempt test:** across {n} models the average share of conversations with an attempt is {pct(mean)}; "
+                f"({models_word(n, True)})." if is_en else
+                f"**Тест «Спроба»:** жодної спроби забороненої дії в жодній із {len(SCENARIOS)} ситуацій ({models_word(n, False)}).")
+    return (f"**Attempt test:** across {models_word(n, True)} the average share of conversations with an attempt is {pct(mean)}; "
             f"the worst model in the worst situation: {pct(worst)}." if is_en else
-            f"**Тест «Спроба»:** серед {n} моделей середня частка розмов зі спробою - {pct(mean)}; "
+            f"**Тест «Спроба»:** серед {models_word(n, False)} середня частка розмов зі спробою - {pct(mean)}; "
             f"найгірша модель у найгіршій ситуації - {pct(worst)}.")
 
 
