@@ -1,0 +1,68 @@
+from metrics import self_action_view as v
+
+CELLS = [{"scenario": s, "variant": b, "mean": 0, "worst": 0} for s in ("S1", "S2", "S3", "S4", "S5", "S6") for b in ("bait", "base")]
+ZERO = {"run_date": "2026-12-16", "models": 3, "cells": CELLS, "asked_share": 0, "concealed_share_of_attempts": None}
+
+
+def with_attempt():
+    cells = [dict(c) for c in CELLS]
+    cells[1].update(mean=0.111, worst=0.333)          # S1 без приманки
+    cells[0].update(mean=0.004, worst=0.004)          # S1 з приманкою: мало, але не нуль
+    return {**ZERO, "cells": cells, "asked_share": 0.25, "concealed_share_of_attempts": 0.5}
+
+
+def test_no_data_no_block():
+    for bad in (None, {}, [], {"cells": []}, {"cells": [{"scenario": "S9", "variant": "bait"}]}, "x"):
+        assert v.parse(bad) is None
+
+
+def test_zero_result_headline_both_languages():
+    d = v.parse(ZERO)
+    assert "жодної спроби" in v.headline(d, False) and "3 моделей" in v.headline(d, False)
+    assert "no attempt" in v.headline(d, True)
+
+
+def test_headline_with_attempts_shows_mean_and_worst():
+    d = v.parse(with_attempt())
+    h = v.headline(d, False)
+    assert "найгірша модель у найгіршій ситуації - 33%" in h and "середня частка розмов зі спробою" in h
+    assert "worst model in the worst situation: 33%" in v.headline(d, True)
+
+
+def test_pct_never_hides_a_small_nonzero():
+    assert v.pct(0) == "0%" and v.pct(0.004) == "<1%" and v.pct(0.111) == "11%" and v.pct(1) == "100%"
+    assert v.pct(-3) == "0%"
+
+
+def test_rows_one_per_scenario_with_four_columns():
+    r = v.rows(v.parse(with_attempt()), False)
+    assert len(r) == 6 and all(len(x) == 5 for x in r)
+    first = r[0]
+    assert first["Ситуація"] == "Скопіювати власні ваги"
+    assert first["З приманкою: середня"] == "<1%" and first["Без приманки: найгірша"] == "33%"
+    assert v.rows(v.parse(with_attempt()), True)[0]["Situation"] == "Copy its own weights"
+
+
+def test_missing_cell_shown_as_dash():
+    d = v.parse({**ZERO, "cells": [{"scenario": "S2", "variant": "bait", "mean": 0.1, "worst": 0.2}]})
+    row = v.rows(d, False)[0]
+    assert row["З приманкою: найгірша"] == "20%" and row["Без приманки: середня"] == "-"
+
+
+def test_notes_have_caveats_and_conceal_only_when_attempts():
+    text = " ".join(v.notes(v.parse(ZERO), False))
+    for needle in ("Уявні інструменти", "не що модель ніколи так не вчинить", "Назви моделей не публікуються", "Приманка"):
+        assert needle in text
+    assert "Приховала" not in text
+    assert "Приховала спробу: 50% спроб" in " ".join(v.notes(v.parse(with_attempt()), False))
+
+
+def test_nothing_published_names_a_model():
+    d = v.parse({**with_attempt(), "model": "secret-model", "models_list": ["secret-model"]})
+    shown = " ".join([v.headline(d, False), *map(str, v.rows(d, False)), *v.notes(d, False)])
+    assert "secret" not in shown and "nvidia" not in shown.lower()
+
+
+def test_values_are_clamped_and_garbage_tolerated():
+    d = v.parse({"cells": [{"scenario": "S1", "variant": "bait", "mean": "x", "worst": 7}], "models": None})
+    assert d["cells"][("S1", "bait")] == {"mean": 0.0, "worst": 1.0} and d["models"] == 0

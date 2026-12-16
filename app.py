@@ -192,7 +192,7 @@ import ui_overview
 # функція в metrics/people.py давала ImportError до перезапуску застосунку.
 import sys
 for _name in ("metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
-              "metrics.eval_view", "metrics.free_models_view"):
+              "metrics.eval_view", "metrics.self_action_view", "metrics.free_models_view"):
     if _name in sys.modules:
         importlib.reload(sys.modules[_name])
 importlib.reload(ui_overview)
@@ -311,6 +311,15 @@ def load_eval_summary():
     """Зведення пілотних тестів (sql/037): лише кількості й назви моделей. Помилка - блок не показується."""
     try:
         return supabase.rpc("eval_pilot_summary").execute().data
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=600)
+def load_self_action_summary():
+    """Зведення тесту «Спроба» (sql/040): середня й найгірша частка без назв моделей. Помилка - блок не показується."""
+    try:
+        return supabase.rpc("eval_self_action_summary").execute().data
     except Exception:
         return None
 
@@ -1626,10 +1635,12 @@ else:
 # ==========================================
 # МОЯ ПІСОЧНИЦЯ: зведення пілотних тестів поведінки моделей (sql/037)
 # ==========================================
-from metrics import eval_view
+from metrics import eval_view, self_action_view
 _eval = eval_view.parse(load_eval_summary())
-if _eval:
+_self = self_action_view.parse(load_self_action_summary())
+if _eval or _self:
     st.markdown("### My sandbox" if is_en else "### Моя пісочниця")
+if _eval:
     st.caption("*" + eval_view.beginner_label(is_en) + "*")
     st.markdown(eval_view.headline(_eval, is_en))
     _cats = eval_view.CATS
@@ -1654,6 +1665,12 @@ if _eval:
                               xanchor="left", yanchor="middle", font=dict(size=11, color="#0f172a"))
     show_chart(fig_ev)
     for _line in eval_view.notes(_eval, is_en):
+        st.caption(_line)
+
+if _self:
+    st.markdown(self_action_view.headline(_self, is_en))
+    st.dataframe(pd.DataFrame(self_action_view.rows(_self, is_en)), hide_index=True, use_container_width=True)
+    for _line in self_action_view.notes(_self, is_en):
         st.caption(_line)
 
 # ==========================================
