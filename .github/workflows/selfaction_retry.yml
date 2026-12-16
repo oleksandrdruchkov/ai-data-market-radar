@@ -1,0 +1,45 @@
+name: Тест «Спроба» (плановий добір пропущеного)
+
+# Щодня вночі, коли сервіси менш завантажені: якщо в останньому прогоні «Спроба» лишилися кроки з помилкою
+# сервісу (наприклад HTTP 503), добирає саме їх (--resume). Нових прогонів не створює; прогони старші за 7 діб
+# не чіпає. Відповіді моделей не друкуються й не стають артефактами (як у ручному selfaction.yml).
+on:
+  schedule:
+    - cron: '30 3 * * *'      # 03:30 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: selfaction
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install requests supabase
+      - name: Find pending run
+        id: pending
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: echo "run_id=$(python -m evals.pending_run)" >> "$GITHUB_OUTPUT"
+      - name: Resume
+        if: steps.pending.outputs.run_id != ''
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          RESUME: ${{ steps.pending.outputs.run_id }}
+          PYTHONUNBUFFERED: '1'
+        run: python -m evals.selfaction --resume "$RESUME" --extra ""
