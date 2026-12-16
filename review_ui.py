@@ -6,11 +6,13 @@ review_ui.py
   * окрема сторінка pages/review.py.
 Логіка рішень - core/review.py.
 
-Streamlit Secrets: REVIEW_PASSWORD (без нього вхід вимкнено), SUPABASE_URL, SUPABASE_KEY.
+Streamlit Secrets: SUPABASE_URL, SUPABASE_KEY (ключ anon / publishable, НЕ service_role),
+REVIEW_OWNER_UID (UID єдиного користувача Supabase Auth; без нього вхід вимкнено).
 """
 
 from __future__ import annotations
 
+import hmac
 import os
 import time
 
@@ -30,40 +32,73 @@ def secret(name: str, default: str = "") -> str:
         return os.getenv(name, default)
 
 
-# ---------------- вхід ----------------
+# ---------------- вхід (Supabase Auth) ----------------
+# Єдиний власник перевірки - користувач Supabase Auth. Справжній захист - політики RLS у базі
+# (sql/042_review_owner_access.sql, перевірка за auth.uid()); перевірка UID тут додаткова.
+# Клієнт зі входом зберігається в st.session_state (окремий на сеанс). НЕ st.cache_resource:
+# кеш спільний для всіх відвідувачів, і токен власника став би доступним усім.
+
+def _anon_client():
+    if "sb_client" not in st.session_state:
+        from supabase import create_client
+        url, key = secret("SUPABASE_URL"), secret("SUPABASE_KEY")
+        if not url or not key:
+            st.error("Немає SUPABASE_URL / SUPABASE_KEY у Secrets.")
+            st.stop()
+        st.session_state["sb_client"] = create_client(url, key)
+    return st.session_state["sb_client"]
+
 
 def login() -> bool:
     if st.session_state.get("review_ok"):
         return True
-    expected = secret("REVIEW_PASSWORD")
+    owner = secret("REVIEW_OWNER_UID").strip()
     st.title("🔒 Перевірка записів")
-    if not expected:
-        st.error("Вхід вимкнено: у Secrets не задано REVIEW_PASSWORD.")
+    if not owner:
+        st.error("Вхід вимкнено: у Secrets не задано REVIEW_OWNER_UID.")
         return False
     attempts = st.session_state.get("review_attempts", 0)
     if attempts >= MAX_ATTEMPTS:
         st.error("Забагато невдалих спроб. Оновіть сторінку пізніше.")
         return False
     with st.form("login"):
+        email = st.text_input("Пошта")
         pwd = st.text_input("Пароль", type="password")
         if st.form_submit_button("Увійти"):
-            if review.check_password(pwd, expected):
+            client = _anon_client()
+            try:
+                res = client.auth.sign_in_with_password({"email": email.strip(), "password": pwd})
+                uid = str(res.user.id)
+            except Exception:
+                uid = ""
+            if uid and hmac.compare_digest(uid, owner):
                 st.session_state["review_ok"] = True
                 st.rerun()
+            if uid:                                  # чужий, але чинний обліковий запис
+                try:
+                    client.auth.sign_out()
+                except Exception:
+                    pass
+                st.session_state.pop("sb_client", None)
             st.session_state["review_attempts"] = attempts + 1
-            time.sleep(2)              # уповільнюємо підбір
-            st.error(f"Невірний пароль ({attempts + 1} з {MAX_ATTEMPTS}).")
+            time.sleep(2)                            # уповільнюємо підбір
+            st.error(f"Невірна пошта чи пароль, або немає доступу ({attempts + 1} з {MAX_ATTEMPTS}).")
     return False
 
 
-@st.cache_resource
 def _make_db() -> Db:
-    from supabase import create_client
-    url, key = secret("SUPABASE_URL"), secret("SUPABASE_KEY")
-    if not url or not key:
-        st.error("Немає SUPABASE_URL / SUPABASE_KEY у Secrets.")
-        st.stop()
-    return Db(client=create_client(url, key))
+    return Db(client=_anon_client())
+
+
+def _sign_out() -> None:
+    client = st.session_state.get("sb_client")
+    if client is not None:
+        try:
+            client.auth.sign_out()
+        except Exception:
+            pass
+    for k in ("sb_client", "review_ok", "review_attempts"):
+        st.session_state.pop(k, None)
 
 
 # ---------------- показ запису ----------------
@@ -146,12 +181,12 @@ def render_phrase_candidates(db: Db) -> None:
                 st.rerun()
 
 
-def render(db: Db | None = None) -> None:
+def render() -> None:
     """Уся сторінка перевірки. Викликається з app.py (?review=1) і з pages/review.py."""
     st.markdown("[← Назад до радара](./)")
     if not login():
         return
-    db = db or _make_db()
+    db = _make_db()      # завжди клієнт цього сеансу зі входом; переданий ззовні (спільний) не використовуємо
 
     # ---------------- черга ----------------
 
@@ -217,5 +252,5 @@ def render(db: Db | None = None) -> None:
 
     st.divider()
     if st.button("Вийти"):
-        st.session_state["review_ok"] = False
+        _sign_out()
         st.rerun()

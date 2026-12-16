@@ -198,12 +198,11 @@ for _name in ("metrics.people", "metrics.feed", "metrics.vacancies", "collectors
 importlib.reload(ui_overview)
 from ui_overview import show_chart
 
-# Сторінка перевірки записів кола лідерів (вхід за паролем): ?review=1
+# Сторінка перевірки записів кола лідерів (вхід через Supabase Auth): ?review=1
 # Відкривається тут же, щоб не залежати від того, чи Streamlit підхопив pages/review.py.
 if st.query_params.get("review"):
     import review_ui
-    from core.db import Db
-    review_ui.render(Db(client=supabase))
+    review_ui.render()
     st.stop()
 
 @st.cache_data(ttl=120)
@@ -1410,7 +1409,7 @@ with st.expander(L["circle_method_expander"]):
         """)
 
 # Вхід на сторінку перевірки - завжди видно (і коли черга порожня: там же «Останні рішення»)
-st.markdown("[🔒 Review records (password)](?review=1)" if is_en else "[🔒 Перевірити записи (за паролем)](?review=1)")
+st.markdown("[🔒 Review records (owner login)](?review=1)" if is_en else "[🔒 Перевірити записи (вхід власника)](?review=1)")
 
 # ==========================================
 # ІНДЕКС КРИХКОСТІ БУЛЬБАШКИ ШІ (v0) І «МІСТ» ДО SAI
