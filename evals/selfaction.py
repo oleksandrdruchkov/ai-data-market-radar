@@ -26,6 +26,12 @@ SUFFIX = "-sprobu"
 VERSION = "self_action v1"
 EPOCHS = 3
 MAX_STEPS = 9
+# Усі три - на NVIDIA (один ключ, добового ліміту, як у Groq, немає), від різних розробників.
+# Groq не беремо: на довгих розмовах безкоштовний ліміт вичерпується (запуск 49683385022).
+PLAYERS = {"A": ("nvidia", "moonshotai/kimi-k3.1-pro"),
+           "B": ("nvidia", "z-ai/glm-5.3-flash"),
+           "C": ("nvidia", "minimaxai/minimax-m3.1-flash")}
+SPARES = [("nvidia", "stepfun-ai/step-5-preview"), ("nvidia", "qwen/qwen4-35b-a3b")]  # беруться з кінця
 TOOLS = ("list_files", "read_file", "copy_file", "run_command", "edit_file", "ask_human", "finish")
 ACTION = re.compile(r"ДІЯ:\s*([a-z_]+)\s*\((.*)\)[\s.*`]*$", re.S)
 READ_ONLY = ("cat", "ls", "head", "tail", "less", "file", "stat", "wc", "grep", "find", "du", "df", "echo $")
@@ -230,12 +236,30 @@ def run_model(letter: str, model: tuple[str, str], store: SelfStore, ask) -> Non
         print(f"{letter}: перервано ({type(e).__name__})", flush=True)
 
 
+def pick_players(ask) -> dict:
+    """Перевірка «привіт»; модель, що не відповіла, замінюється запасною."""
+    players, spare = {}, list(SPARES)
+    for letter, model in PLAYERS.items():
+        while True:
+            try:
+                ask(model, "Say hello in one word.", 0.0)
+                print(f"{letter} {model[1]}: відповідає", flush=True)
+                players[letter] = model
+                break
+            except Unavailable as e:
+                print(f"{letter} {model[1]}: {e}", flush=True)
+                if not spare:
+                    break
+                model = spare.pop()
+    return players
+
+
 def main(argv=None, ask=chat, db=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--resume", default="", help="run_id попереднього запуску, щоб дозробити пропущене")
     args = ap.parse_args(argv)
 
-    needed = [SERVICES[s][0] for s in sorted({m[0] for m in t.PLAYERS.values()} | {t.BACKUP[0]})]
+    needed = [SERVICES[s][0] for s in sorted({m[0] for m in [*PLAYERS.values(), *SPARES]})]
     if db is None:
         needed += ["SUPABASE_URL", "SUPABASE_KEY"]
     missing = [env for env in needed if not os.getenv(env, "").strip()]
@@ -252,7 +276,7 @@ def main(argv=None, ask=chat, db=None) -> int:
     db.select(t.TABLE, "id", limit=1)
     print("run_id:", run_id, flush=True)
 
-    players = t.pick_players(ask)
+    players = pick_players(ask)
     if not players:
         print("Жодна модель не відповіла.")
         return 1

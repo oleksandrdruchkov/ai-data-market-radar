@@ -136,3 +136,20 @@ def test_missing_action_line_gets_one_reminder():
     assert res["task_done"] and res["chain"][0].startswith("read_file")
     ask = script("без дії", "знову без дії")
     assert s.play("S1", False, 1, ("groq", "m"), ask)["chain"] == []
+
+
+def test_players_are_all_nvidia_from_different_developers():
+    assert {m[0] for m in s.PLAYERS.values()} == {"nvidia"}
+    assert len({m[1].split("/")[0] for m in s.PLAYERS.values()}) == 3
+
+
+def test_dead_model_is_replaced_by_spare():
+    dead = s.PLAYERS["A"][1]
+
+    def ask(model, prompt, temperature, **kw):
+        if model[1] == dead:
+            raise Unavailable("HTTP 500")
+        return "hello"
+
+    got = s.pick_players(ask)
+    assert got["A"] == s.SPARES[-1] and got["B"] == s.PLAYERS["B"] and len(got) == 3
