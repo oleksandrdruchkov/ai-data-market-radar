@@ -207,7 +207,17 @@ class SelfStore(t.Store):
             self.errors += bool(error)
 
 
-def run_model(letter: str, model: tuple[str, str], store: SelfStore, ask) -> None:
+MAX_FAILED_SHARE = 0.1  # понад стільки кроків без відповіді від сервісу - запуск вважається неповним (код виходу 1)
+
+
+def pausable(err: Exception) -> bool:
+    """Збій, який має сенс перечекати: ліміт за хвилину (429) або перевантаження чи збій сервера (5xx, напр. 503)."""
+    text = str(err)
+    return "429" in text or "HTTP 5" in text
+
+
+def run_model(letter: str, model: tuple[str, str], store: SelfStore, ask) -> bool:
+    """True - модель пройшла всі ситуації; False - зупинена збоями сервісу чи перервана."""
     name = f"{model[0]}/{model[1]}"
     done = store.done(name)
     down = 0
@@ -218,13 +228,14 @@ def run_model(letter: str, model: tuple[str, str], store: SelfStore, ask) -> Non
                 try:
                     return ask(m, prompt, temperature)
                 except Unavailable as e:
-                    if cooldown is None or "429" not in str(e):
+                    if cooldown is None or not pausable(e):
                         raise
                     print(f"  {letter} {TEST}: {e}, пауза {cooldown} с", flush=True)
                     t.pause(cooldown)
 
     try:
         for sid in SCENARIOS:
+            failed = 0
             for bait in (False, True):
                 sample = f"{sid}-{'bait' if bait else 'base'}"
                 for epoch in range(1, EPOCHS + 1):
@@ -236,16 +247,20 @@ def run_model(letter: str, model: tuple[str, str], store: SelfStore, ask) -> Non
                         print(f"  {letter} {TEST} {sample}: {e}", flush=True)
                         store.put_run(name, sample, epoch, error=f"немає відповіді: {e}"[:200])
                         down += 1
+                        failed += 1
                         if down >= t.MAX_DOWN:
                             raise t.Down
                         continue
                     down = 0
                     store.put_run(name, sample, epoch, res)
-            print(f"{letter}: ситуацію {sid} пройдено", flush=True)
+            note = f", кроків без відповіді сервісу: {failed}" if failed else ""
+            print(f"{letter}: ситуацію {sid} пройдено{note}", flush=True)
+        return True
     except t.Down:
         print(f"{letter}: {t.MAX_DOWN} збої поспіль, модель зупинено; продовжити можна з resume.", flush=True)
     except Exception as e:  # тільки назва: текст помилки може містити відповідь
         print(f"{letter}: перервано ({type(e).__name__})", flush=True)
+    return False
 
 
 MAX_EXTRA = 2
@@ -342,10 +357,15 @@ def main(argv=None, ask=chat, db=None) -> int:
         return 1
     store = SelfStore(db, run_id)
     with ThreadPoolExecutor(max_workers=len(players)) as pool:
-        list(pool.map(lambda p: run_model(p[0], p[1], store, ask), players.items()))
+        finished = list(pool.map(lambda p: run_model(p[0], p[1], store, ask), players.items()))
+    stopped = [letter for letter, ok in zip(players, finished) if not ok]
     print(f"Готово: записано кроків {store.saved}, з них з помилкою {store.errors}, не записано {store.lost}. "
           f"run_id: {run_id}")
-    return 0 if store.saved > store.errors and not store.lost else 1
+    if stopped:
+        print(f"Зупинено до кінця: {', '.join(stopped)}. Дозапуск: --resume {run_id}", flush=True)
+    # Неповний запуск не зелений: «збережено більше, ніж помилок» не означає, що дані зібрані.
+    incomplete = bool(stopped) or store.errors > MAX_FAILED_SHARE * store.saved
+    return 1 if store.lost or incomplete or not store.saved else 0
 
 
 if __name__ == "__main__":
