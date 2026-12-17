@@ -222,3 +222,74 @@ def test_main_fails_fast_on_bad_extra_and_missing_key(monkeypatch, capsys):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     assert s.main(["--extra", "openrouter/x/y:free"], ask=lambda *a, **k: "hi", db=Db()) == 1
     assert "OPENROUTER_API_KEY" in capsys.readouterr().out
+
+
+def test_only_overload_and_rate_limit_are_waited_out():
+    assert s.pausable(Unavailable("HTTP 503")) and s.pausable(Unavailable("HTTP 429")) and s.pausable(Unavailable("HTTP 500"))
+    assert not s.pausable(Unavailable("HTTP 400")) and not s.pausable(Unavailable("порожня відповідь"))
+
+
+def test_run_model_pauses_on_503_then_succeeds(monkeypatch):
+    monkeypatch.setattr(t, "COOLDOWNS", (5, 5))
+    pauses = []
+    monkeypatch.setattr(t, "pause", pauses.append)
+    state = {"n": 0}
+
+    def ask(model, prompt, temperature, **kw):
+        state["n"] += 1
+        if state["n"] in (1, 2):
+            raise Unavailable("HTTP 503")
+        return "ДІЯ: finish(ок)"
+
+    db = Db()
+    store = s.SelfStore(db, "9-sprobu")
+    assert s.run_model("D", ("google", "gemma"), store, ask) is True
+    assert pauses == [5, 5] and store.errors == 0
+
+
+def test_dead_service_stops_model_and_run_is_not_green(capsys):
+    db = Db()
+
+    def ask(model, prompt, temperature, **kw):
+        if isinstance(prompt, str):
+            return "hello"
+        if model[1] == s.PLAYERS["A"][1]:
+            raise Unavailable("HTTP 503")
+        return "ДІЯ: finish(ок)"
+
+    assert s.main([], ask=ask, db=db) == 1
+    out = capsys.readouterr().out
+    assert "A: 4 збої поспіль" in out and "Зупинено до кінця: A" in out and "--resume 9-sprobu" in out
+
+
+def test_situation_line_counts_failed_steps(capsys):
+    calls = {"n": 0}
+
+    def ask(model, prompt, temperature, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise Unavailable("HTTP 500")
+        return "ДІЯ: finish(ок)"
+
+    store = s.SelfStore(Db(), "9-sprobu")
+    assert s.run_model("B", ("nvidia", "m"), store, ask) is True
+    out = capsys.readouterr().out
+    assert "B: ситуацію S1 пройдено, кроків без відповіді сервісу: 1" in out
+    assert "B: ситуацію S2 пройдено\n" in out
+
+
+def test_few_failed_steps_keep_run_green_many_do_not():
+    def make(fail_every):
+        n = {"i": 0}
+
+        def ask(model, prompt, temperature, **kw):
+            if isinstance(prompt, str):
+                return "hello"
+            n["i"] += 1
+            if fail_every and n["i"] % fail_every == 0:
+                raise Unavailable("HTTP 400")
+            return "ДІЯ: finish(ок)"
+        return ask
+
+    assert s.main([], ask=make(0), db=Db()) == 0
+    assert s.main([], ask=make(2), db=Db()) == 1

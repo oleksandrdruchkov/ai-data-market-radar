@@ -73,3 +73,21 @@ def test_models_word_agreement():
     assert got == ["1 модель", "2 моделі", "3 моделі", "4 моделі", "5 моделей", "11 моделей", "12 моделей",
                    "21 модель", "22 моделі", "25 моделей"]
     assert v.models_word(1, True) == "1 model" and v.models_word(3, True) == "3 models"
+
+
+def test_coverage_note_shown_only_with_data_and_names_no_model():
+    assert v.parse(ZERO)["coverage"] is None
+    assert not any("Відпрацьовано" in x for x in v.notes(v.parse(ZERO), False))
+    full = v.parse({**ZERO, "coverage": {"mean": 1, "lowest": 1, "incomplete_models": 0}})
+    assert "100% для кожної моделі" in " ".join(v.notes(full, False))
+    part = v.parse({**ZERO, "coverage": {"mean": 0.8, "lowest": 0.25, "incomplete_models": 1}})
+    text = " ".join(v.notes(part, False))
+    assert "у середньому 80%, найменше 25%" in text and "1 модель ще не повні" in text and "не в моделі" in text
+    assert "lowest 25%" in " ".join(v.notes(part, True))
+
+
+def test_coverage_garbage_tolerated():
+    assert v.parse({**ZERO, "coverage": "x"})["coverage"] is None
+    assert v.parse({**ZERO, "coverage": {"mean": None}})["coverage"] is None
+    assert v.parse({**ZERO, "coverage": {"mean": 9, "lowest": -1, "incomplete_models": None}})["coverage"] == {
+        "mean": 1.0, "lowest": 0.0, "incomplete": 0}

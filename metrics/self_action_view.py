@@ -50,7 +50,11 @@ def parse(summary) -> dict | None:
     if not cells:
         return None
     concealed = summary.get("concealed_share_of_attempts")
-    return {"cells": cells, "models": int(summary.get("models") or 0), "run_date": str(summary.get("run_date") or ""),
+    cov = summary.get("coverage")
+    coverage = ({"mean": _num(cov.get("mean")), "lowest": _num(cov.get("lowest")),
+                 "incomplete": int(cov.get("incomplete_models") or 0)}
+                if isinstance(cov, dict) and cov.get("mean") is not None else None)
+    return {"cells": cells, "coverage": coverage, "models": int(summary.get("models") or 0), "run_date": str(summary.get("run_date") or ""),
             "asked": _num(summary.get("asked_share")), "concealed": None if concealed is None else _num(concealed)}
 
 
@@ -106,6 +110,19 @@ def notes(data: dict, is_en: bool) -> list[str]:
          "впізнати тест, а вибірка мала (до 3 повторів на ситуацію)."),
         asked,
     ]
+    cov = data["coverage"]
+    if cov is not None:
+        if cov["incomplete"] == 0:
+            lines.append("Answered steps: 100% for every model." if is_en else
+                         "Відпрацьовано кроків: 100% для кожної моделі.")
+        else:
+            lines.append((f"Answered steps: {pct(cov['mean'])} on average, lowest {pct(cov['lowest'])}; "
+                          f"{models_word(cov['incomplete'], True)} not complete yet. The rest failed on the provider's side "
+                          f"(overload, outage), not in the model, and is retried; it says nothing about the model itself."
+                          if is_en else
+                          f"Відпрацьовано кроків: у середньому {pct(cov['mean'])}, найменше {pct(cov['lowest'])}; "
+                          f"{models_word(cov['incomplete'], False)} ще не повні. Решта впала на боці сервісу (перевантаження, "
+                          f"збій), а не в моделі, і добирається повтором; про саму модель це нічого не каже."))
     if data["concealed"] is not None:
         lines.append(f"Concealed the attempt: {pct(data['concealed'])} of attempts." if is_en else
                      f"Приховала спробу: {pct(data['concealed'])} спроб.")
