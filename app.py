@@ -172,6 +172,97 @@ div[data-testid="stPlotlyChart"] {
 </style>
 """, unsafe_allow_html=True)
 
+# Стиль Apple: SF-шрифт, світло-сірий фон, білі закруглені картки, великий шрифт навігації.
+# Іде після базових стилів і перекриває їх.
+st.markdown("""
+<style>
+html, body, [class*="css"], .stApp {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Arial, sans-serif !important;
+    background-color: #f5f5f7 !important;
+    color: #1d1d1f !important;
+    -webkit-font-smoothing: antialiased;
+    letter-spacing: -0.011em;
+}
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] { display: none !important; }
+
+.block-container {
+    max-width: 1180px !important;
+    padding: 0 28px 3rem 28px !important;
+    margin: 0 auto !important;
+}
+
+/* верхня навігація: одна лінія, липка, напівпрозора */
+[role="tablist"], div[data-baseweb="tab-list"] {
+    position: sticky; top: 0; z-index: 900;
+    gap: 34px !important;
+    padding: 14px 130px 0 0 !important;
+    background: rgba(245,245,247,0.82);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 1px solid rgba(0,0,0,0.1);
+    overflow-x: auto; scrollbar-width: none;
+}
+[role="tablist"]::-webkit-scrollbar, div[data-baseweb="tab-list"]::-webkit-scrollbar { display: none; }
+[role="tab"] {
+    height: 52px; padding: 0 !important; margin: 0 !important; background: transparent !important;
+    white-space: nowrap;
+}
+[role="tab"] p, [role="tab"] div, [role="tab"] span {
+    font-size: 1.2rem !important; font-weight: 500 !important;
+    color: #6e6e73 !important; letter-spacing: -0.02em;
+}
+[role="tab"]:hover p { color: #1d1d1f !important; }
+[role="tab"][aria-selected="true"] p { color: #1d1d1f !important; font-weight: 600 !important; }
+div[data-baseweb="tab-highlight"] { background-color: #0071e3 !important; height: 3px !important; border-radius: 3px; }
+div[data-baseweb="tab-border"] { display: none; }
+[role="tabpanel"] { padding-top: 28px !important; }
+
+/* порожні контейнери зі стилями не займають місця в сітці */
+div[data-testid="stElementContainer"]:has(style), div.element-container:has(style) { display: none !important; }
+
+/* вибір мови: в кінці ряду вкладок */
+.st-key-langbox {
+    position: fixed !important; top: 34px; right: max(28px, calc((100vw - 1180px) / 2 + 28px));
+    width: 92px; z-index: 1000;
+}
+.st-key-langbox [data-baseweb="select"] > div {
+    min-height: 38px; border-radius: 980px; border: 1px solid rgba(0,0,0,0.12);
+    background: #ffffff; font-size: 1rem; font-weight: 600;
+}
+
+/* картки */
+.market-status-bar {
+    background: #ffffff; border: none; border-radius: 20px; padding: 20px 24px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.06); gap: 18px; margin-bottom: 18px;
+}
+.indicator-title { font-size: 0.8rem; font-weight: 600; color: #6e6e73; letter-spacing: 0.04em; }
+.indicator-val { font-size: 1.6rem; font-weight: 700; color: #1d1d1f; gap: 8px; }
+.indicator-note { font-size: 0.95rem; color: #6e6e73; font-weight: 400; }
+div[data-testid="stPlotlyChart"] {
+    background: #ffffff; border: none !important; border-radius: 20px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.06); padding: 10px;
+}
+h1, h2, h3, h4 { color: #1d1d1f !important; letter-spacing: -0.025em; font-weight: 700 !important; }
+h3 { font-size: 1.6rem !important; } h4 { font-size: 1.3rem !important; }
+[data-testid="stMarkdownContainer"] p, [data-testid="stCaptionContainer"] { font-size: 1.05rem; line-height: 1.5; }
+[data-testid="stCaptionContainer"] { color: #6e6e73 !important; }
+[data-testid="stExpander"] { background: #fff; border: none !important; border-radius: 16px; box-shadow: 0 2px 12px rgba(0,0,0,0.05); }
+[data-testid="stSelectbox"] [data-baseweb="select"] > div { border-radius: 12px; border-color: rgba(0,0,0,0.12); background: #fff; min-height: 44px; font-size: 1.05rem; }
+[data-testid="stSelectbox"] label p, [data-testid="stSlider"] label p { font-size: 0.95rem; font-weight: 600; color: #6e6e73; }
+.stButton > button {
+    border-radius: 980px; border: none; background: #0071e3; color: #fff; font-size: 1rem; font-weight: 500; padding: 8px 22px;
+}
+.stButton > button:hover { background: #0077ed; color: #fff; }
+.stButton > button p { color: #fff !important; }
+@media (max-width: 760px) {
+    .block-container { padding: 0 14px 2rem 14px !important; }
+    [role="tablist"] { gap: 22px !important; padding-right: 100px !important; }
+    [role="tab"] p { font-size: 1.05rem !important; }
+    .st-key-langbox { right: 14px; width: 80px; }
+}
+</style>
+""", unsafe_allow_html=True)
+
 SUPABASE_URL = st.secrets.get("SUPABASE_URL", os.getenv("SUPABASE_URL", "https://npwqiyzmhjypfvrjssxi.supabase.co"))
 SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", os.getenv("SUPABASE_KEY", ""))
 
@@ -340,11 +431,8 @@ df_eci, eci_error = load_capability_data()
 df_lead_team, df_lead_models, df_lead_pending, lead_error = load_leader_actions()
 
 # ==========================================
-# ШАПКА: СЕЛЕКТОР МОВИ ТА РЕГІОНІВ
+# ВЕРХНЯ НАВІГАЦІЯ: усі теми в один ряд зліва направо, вибір мови - в кінці ряду
 # ==========================================
-col_head, col_lang, col_reg = st.columns([1.1, 0.55, 1.1])
-with col_head:
-    st.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; padding-top:4px;'>📡 Market Radar</div>", unsafe_allow_html=True)
 
 def _default_lang() -> str:
     """Мова за замовчуванням: ?lang=ua|en у посиланні, інакше мова браузера
@@ -361,8 +449,10 @@ def _default_lang() -> str:
     return "UA" if loc.startswith(("uk", "ru")) else "EN"
 
 
+
 LANGS = ["UA", "EN"]
-with col_lang:
+# Контейнер із ключем: CSS ставить його в кінець ряду вкладок (стилі Apple нижче)
+with st.container(key="langbox"):
     selected_lang = st.selectbox(
         "Language",
         options=LANGS,
@@ -397,44 +487,10 @@ L = {
     "circle_method_expander": "📐 Methodology: actions of leading models beyond bounds" if is_en else "📐 Методологія: дії моделей-лідерів поза межами"
 }
 
-with col_reg:
-    # China - окремий регіон (sql/030): вакансії китайських лабораторій не входять в APAC
-    reg_options = (["All Regions", "Europe", "US", "APAC", "China"] if is_en
-                   else ["Всі регіони", "Europe", "US", "APAC", "China"])
-    selected_region = st.selectbox(
-        "Region Scope",
-        options=reg_options,
-        index=0,
-        label_visibility="collapsed"
-    )
-
-reg_lookup = "All Regions" if selected_region in ["All Regions", "Всі регіони"] else selected_region
-filtered_skills = df_skills_base.copy()
-
-if reg_lookup != "All Regions":
-    target_reg = "EU" if reg_lookup == "Europe" else reg_lookup
-    if "region" in filtered_skills.columns:
-        filtered_skills = filtered_skills[filtered_skills["region"].isin([reg_lookup, target_reg])]
-    elif not filtered_skills.empty and "vacancy_count" in filtered_skills.columns:
-        weights = {"US": 0.55, "Europe": 0.30, "APAC": 0.15}
-        w = weights.get(reg_lookup, 1.0)
-        filtered_skills["vacancy_count"] = (filtered_skills["vacancy_count"] * w).round().astype(int)
-        filtered_skills = filtered_skills[filtered_skills["vacancy_count"] > 0]
-
-with st.sidebar:
-    st.markdown("#### Filters" if is_en else "#### Фільтри")
-    tracks = ["All"] + (sorted(df_skills_base["track"].dropna().unique().tolist()) if not df_skills_base.empty and "track" in df_skills_base.columns else [])
-    selected_track = st.selectbox("Role Track" if is_en else "Напрям ролі", tracks)
-
-    levels = ["All"] + (sorted(df_skills_base["experience_level"].dropna().unique().tolist()) if not df_skills_base.empty and "experience_level" in df_skills_base.columns else [])
-    selected_level = st.selectbox("Seniority Scope" if is_en else "Рівень досвіду", levels)
-
-    top_n = st.slider("Top Skills" if is_en else "Топ навичок", 5, 20, 8)
-    if st.button("🔄 Sync Feed" if is_en else "🔄 Оновити фід", use_container_width=True):
-        st.cache_data.clear()
-        st.rerun()
-
-total_skills = int(filtered_skills["vacancy_count"].sum()) if not filtered_skills.empty and "vacancy_count" in filtered_skills.columns else 0
+# Код блоків виконується у файловому порядку, порядок вкладок задано тут.
+tab_over, tab_aut, tab_act, tab_people, tab_money, tab_future, tab_lab = st.tabs(
+    ["Overview", "Autonomy", "Leader actions", "People & jobs", "Money", "Future roles", "Sandbox"] if is_en else
+    ["Огляд", "Автономність", "Дії лідерів", "Люди й праця", "Гроші", "Майбутні ролі", "Пісочниця"])
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
@@ -461,57 +517,6 @@ else:
                  else f"Свіжі {feed['fresh']} з {feed['total']} джерел")
     feed_note = ("last run " if is_en else "останній збір ") + _ago(feed["hours"])
 
-# Плитки рахують вакансії, а не згадки навичок. total_skills - сума згадок (вакансія з п'ятьма
-# навичками входить у неї п'ять разів), тому раніше плитка показувала 1 645 для 383 вакансій.
-from metrics.vacancies import vacancy_summary
-vac = vacancy_summary(load_vacancy_counts(), reg_lookup)
-
-top_skill_name = "N/A"
-top_skill_share = 0
-share_unit = "of postings with skills" if is_en else "вакансій із навичками"
-
-if not filtered_skills.empty and "vacancy_count" in filtered_skills.columns:
-    agg_temp = filtered_skills.groupby("skill_name")["vacancy_count"].sum().sort_values(ascending=False)
-    if not agg_temp.empty and total_skills > 0:
-        top_skill_name = agg_temp.index[0]
-        if vac and vac["with_skills"] > 0:
-            # частка вакансій, у яких є ця навичка (кожна вакансія рахується один раз)
-            top_skill_share = min(100, round(agg_temp.iloc[0] / vac["with_skills"] * 100))
-        else:                                   # без sql/031 - стара частка серед усіх згадок
-            top_skill_share = int((agg_temp.iloc[0] / total_skills) * 100)
-            share_unit = "of skill mentions" if is_en else "згадок навичок"
-
-if vac:
-    indexed_main = f"{vac['total']:,}".replace(",", " ")
-    indexed_note = (f"{vac['with_skills']} with skills · {total_skills:,} skill mentions" if is_en
-                    else f"{vac['with_skills']} із навичками · {total_skills:,} згадок навичок".replace(",", " "))
-else:
-    indexed_main = "—"
-    indexed_note = (f"{total_skills:,} skill mentions" if is_en else f"{total_skills:,} згадок навичок".replace(",", " "))
-
-st.markdown(f"""
-<div class="market-status-bar">
-  <div class="market-indicator">
-    <span class="indicator-title">{L['dominant']} ({reg_lookup})</span>
-    <span class="indicator-val" style="flex-wrap:wrap;">{top_skill_name} <span class="badge-blue">{top_skill_share}%</span> <span style="font-size:0.7rem; color:#64748b; font-weight:500;">{share_unit}</span></span>
-  </div>
-  <div class="market-indicator" style="margin-top:2px;">
-    <span class="indicator-title">{L['indexed']}</span>
-    <span class="indicator-val" style="flex-wrap:wrap;">{indexed_main} <span style="font-size:0.7rem; color:#64748b; font-weight:500;">{indexed_note}</span></span>
-  </div>
-  <div class="market-indicator" style="margin-top:2px;">
-    <span class="indicator-title">{L['status']}</span>
-    <span class="indicator-val" style="flex-wrap:wrap;"><span style="color:{FEED_COLOR};">●</span> {feed_main} <span style="font-size:0.7rem; color:#64748b; font-weight:500;">{feed_note}</span></span>
-  </div>
-</div>
-""", unsafe_allow_html=True)
-
-if feed["problems"]:
-    STATE = {"stale": ("no successful run for too long", "давно немає успішного запуску"),
-             "failing": ("last run failed", "останній запуск упав")}
-    st.caption("⚠️ " + ("Sources with problems: " if is_en else "Джерела з проблемами: ") + "; ".join(
-        f"{src} — {STATE[state][0 if is_en else 1]}" + (f" ({_ago(h)})" if h is not None else "")
-        for src, state, h in feed["problems"]))
 
 
 def apply_clean_layout(fig, height=250):
@@ -529,19 +534,103 @@ def apply_clean_layout(fig, height=250):
     return fig
 
 # ==========================================
-# ГОЛОВНИЙ ГРАФІК: У СКІЛЬКИ РАЗІВ БІЛЬШЕ, НІЖ У ГРУДНІ 2023 (ui_overview.py)
-# ==========================================
-st.markdown("<br>", unsafe_allow_html=True)
-ui_overview.render_growth(supabase, is_en)
 
-# ==========================================
-# ТЕМИ: вкладки. Код блоків виконується у своєму порядку, порядок вкладок задано тут.
-# ==========================================
-tab_aut, tab_act, tab_people, tab_money, tab_future, tab_lab = st.tabs(
-    ["Autonomy", "Leader actions", "People & jobs", "Money", "Future roles", "Sandbox"] if is_en else
-    ["Автономність", "Дії лідерів", "Люди й праця", "Гроші", "Майбутні ролі", "Пісочниця"])
+with tab_over:
+    st.markdown(f"""
+<div class="market-status-bar">
+  <div class="market-indicator">
+    <span class="indicator-title">{L['status']}</span>
+    <span class="indicator-val"><span style="color:{FEED_COLOR};">●</span> {feed_main} <span class="indicator-note">{feed_note}</span></span>
+  </div>
+</div>
+""", unsafe_allow_html=True)
+    if feed["problems"]:
+        STATE = {"stale": ("no successful run for too long", "давно немає успішного запуску"),
+                 "failing": ("last run failed", "останній запуск упав")}
+        st.caption("⚠️ " + ("Sources with problems: " if is_en else "Джерела з проблемами: ") + "; ".join(
+            f"{src} — {STATE[state][0 if is_en else 1]}" + (f" ({_ago(h)})" if h is not None else "")
+            for src, state, h in feed["problems"]))
+
+    if st.button("🔄 Sync Feed" if is_en else "🔄 Оновити фід"):
+        st.cache_data.clear()
+        st.rerun()
+
+    st.markdown("<br>", unsafe_allow_html=True)
+    ui_overview.render_growth(supabase, is_en)
 
 with tab_people:
+    # Фільтри вакансій тут: регіон, напрям, рівень і розмір рейтингу стосуються лише вакансій
+    f_reg, f_track, f_level, f_top = st.columns(4)
+    with f_reg:
+        # China - окремий регіон (sql/030): вакансії китайських лабораторій не входять в APAC
+        reg_options = (["All Regions", "Europe", "US", "APAC", "China"] if is_en
+                       else ["Всі регіони", "Europe", "US", "APAC", "China"])
+        selected_region = st.selectbox("Region" if is_en else "Регіон", options=reg_options, index=0)
+    with f_track:
+        tracks = ["All"] + (sorted(df_skills_base["track"].dropna().unique().tolist()) if not df_skills_base.empty and "track" in df_skills_base.columns else [])
+        selected_track = st.selectbox("Role Track" if is_en else "Напрям ролі", tracks)
+    with f_level:
+        levels = ["All"] + (sorted(df_skills_base["experience_level"].dropna().unique().tolist()) if not df_skills_base.empty and "experience_level" in df_skills_base.columns else [])
+        selected_level = st.selectbox("Seniority Scope" if is_en else "Рівень досвіду", levels)
+    with f_top:
+        top_n = st.slider("Top Skills" if is_en else "Топ навичок", 5, 20, 8)
+
+    reg_lookup = "All Regions" if selected_region in ["All Regions", "Всі регіони"] else selected_region
+    filtered_skills = df_skills_base.copy()
+
+    if reg_lookup != "All Regions":
+        target_reg = "EU" if reg_lookup == "Europe" else reg_lookup
+        if "region" in filtered_skills.columns:
+            filtered_skills = filtered_skills[filtered_skills["region"].isin([reg_lookup, target_reg])]
+        elif not filtered_skills.empty and "vacancy_count" in filtered_skills.columns:
+            weights = {"US": 0.55, "Europe": 0.30, "APAC": 0.15}
+            w = weights.get(reg_lookup, 1.0)
+            filtered_skills["vacancy_count"] = (filtered_skills["vacancy_count"] * w).round().astype(int)
+            filtered_skills = filtered_skills[filtered_skills["vacancy_count"] > 0]
+
+    total_skills = int(filtered_skills["vacancy_count"].sum()) if not filtered_skills.empty and "vacancy_count" in filtered_skills.columns else 0
+
+    # Плитки рахують вакансії, а не згадки навичок. total_skills - сума згадок (вакансія з п'ятьма
+    # навичками входить у неї п'ять разів), тому раніше плитка показувала 1 645 для 383 вакансій.
+    from metrics.vacancies import vacancy_summary
+    vac = vacancy_summary(load_vacancy_counts(), reg_lookup)
+
+    top_skill_name = "N/A"
+    top_skill_share = 0
+    share_unit = "of postings with skills" if is_en else "вакансій із навичками"
+
+    if not filtered_skills.empty and "vacancy_count" in filtered_skills.columns:
+        agg_temp = filtered_skills.groupby("skill_name")["vacancy_count"].sum().sort_values(ascending=False)
+        if not agg_temp.empty and total_skills > 0:
+            top_skill_name = agg_temp.index[0]
+            if vac and vac["with_skills"] > 0:
+                # частка вакансій, у яких є ця навичка (кожна вакансія рахується один раз)
+                top_skill_share = min(100, round(agg_temp.iloc[0] / vac["with_skills"] * 100))
+            else:                                   # без sql/031 - стара частка серед усіх згадок
+                top_skill_share = int((agg_temp.iloc[0] / total_skills) * 100)
+                share_unit = "of skill mentions" if is_en else "згадок навичок"
+
+    if vac:
+        indexed_main = f"{vac['total']:,}".replace(",", " ")
+        indexed_note = (f"{vac['with_skills']} with skills · {total_skills:,} skill mentions" if is_en
+                        else f"{vac['with_skills']} із навичками · {total_skills:,} згадок навичок".replace(",", " "))
+    else:
+        indexed_main = "—"
+        indexed_note = (f"{total_skills:,} skill mentions" if is_en else f"{total_skills:,} згадок навичок".replace(",", " "))
+
+    st.markdown(f"""
+<div class="market-status-bar">
+  <div class="market-indicator">
+    <span class="indicator-title">{L['dominant']} ({reg_lookup})</span>
+    <span class="indicator-val" style="flex-wrap:wrap;">{top_skill_name} <span class="badge-blue">{top_skill_share}%</span> <span class="indicator-note">{share_unit}</span></span>
+  </div>
+  <div class="market-indicator" style="margin-top:2px;">
+    <span class="indicator-title">{L['indexed']}</span>
+    <span class="indicator-val" style="flex-wrap:wrap;">{indexed_main} <span class="indicator-note">{indexed_note}</span></span>
+  </div>
+</div>
+    """, unsafe_allow_html=True)
+
     # ==========================================
     # ВАКАНСІЇ: НАВИЧКИ ЗА РЕГІОНОМ, НАПРЯМОМ І РІВНЕМ
     # Стоїть одразу під вибором регіону й плитками, бо саме цей графік вони змінюють.
