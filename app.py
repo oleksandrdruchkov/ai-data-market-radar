@@ -529,85 +529,99 @@ def apply_clean_layout(fig, height=250):
     return fig
 
 # ==========================================
-# ВАКАНСІЇ: НАВИЧКИ ЗА РЕГІОНОМ, НАПРЯМОМ І РІВНЕМ
-# Стоїть одразу під вибором регіону й плитками, бо саме цей графік вони змінюють.
+# ГОЛОВНИЙ ГРАФІК: У СКІЛЬКИ РАЗІВ БІЛЬШЕ, НІЖ У ГРУДНІ 2023 (ui_overview.py)
 # ==========================================
-selected_view = st.selectbox(
-    "Select Analytics View",
-    options=[L["tab_demand"], L["tab_future"]],
-    index=0,
-    label_visibility="collapsed"
-)
+st.markdown("<br>", unsafe_allow_html=True)
+ui_overview.render_growth(supabase, is_en)
 
-if selected_view == L["tab_demand"]:
-    f_chart_skills = filtered_skills.copy()
-    if selected_track != "All" and "track" in f_chart_skills.columns:
-        f_chart_skills = f_chart_skills[f_chart_skills["track"] == selected_track]
-    if selected_level != "All" and "experience_level" in f_chart_skills.columns:
-        f_chart_skills = f_chart_skills[f_chart_skills["experience_level"] == selected_level]
+# ==========================================
+# ТЕМИ: вкладки. Код блоків виконується у своєму порядку, порядок вкладок задано тут.
+# ==========================================
+tab_aut, tab_act, tab_people, tab_money, tab_lab = st.tabs(
+    ["Autonomy", "Leader actions", "People & jobs", "Money", "Sandbox"] if is_en else
+    ["Автономність", "Дії лідерів", "Люди й праця", "Гроші", "Пісочниця"])
 
-    if not f_chart_skills.empty:
-        agg = (
-            f_chart_skills.groupby("skill_name", as_index=False)["vacancy_count"]
-            .sum()
-            .sort_values(by="vacancy_count", ascending=True)
-            .tail(top_n)
-        )
-        calc_height = max(180, len(agg) * 26 + 35)
-        fig_skills = px.bar(
-            agg,
-            x="vacancy_count",
-            y="skill_name",
-            orientation="h",
-            text="vacancy_count",
-            color_discrete_sequence=["#0284c7"]
-        )
-        fig_skills = apply_clean_layout(fig_skills, height=calc_height)
-        fig_skills.update_traces(
-            textposition="inside",
-            insidetextfont=dict(color="#ffffff", size=10),
-            width=0.42
-        )
-        show_chart(fig_skills)
-        note = vacancy_note(load_vacancy_counts(), reg_lookup, selected_track, selected_level, is_en)
-        if note:
-            st.caption(note)
+with tab_people:
+    # ==========================================
+    # ВАКАНСІЇ: НАВИЧКИ ЗА РЕГІОНОМ, НАПРЯМОМ І РІВНЕМ
+    # Стоїть одразу під вибором регіону й плитками, бо саме цей графік вони змінюють.
+    # ==========================================
+    selected_view = st.selectbox(
+        "Select Analytics View",
+        options=[L["tab_demand"], L["tab_future"]],
+        index=0,
+        label_visibility="collapsed"
+    )
+
+    if selected_view == L["tab_demand"]:
+        f_chart_skills = filtered_skills.copy()
+        if selected_track != "All" and "track" in f_chart_skills.columns:
+            f_chart_skills = f_chart_skills[f_chart_skills["track"] == selected_track]
+        if selected_level != "All" and "experience_level" in f_chart_skills.columns:
+            f_chart_skills = f_chart_skills[f_chart_skills["experience_level"] == selected_level]
+
+        if not f_chart_skills.empty:
+            agg = (
+                f_chart_skills.groupby("skill_name", as_index=False)["vacancy_count"]
+                .sum()
+                .sort_values(by="vacancy_count", ascending=True)
+                .tail(top_n)
+            )
+            calc_height = max(180, len(agg) * 26 + 35)
+            fig_skills = px.bar(
+                agg,
+                x="vacancy_count",
+                y="skill_name",
+                orientation="h",
+                text="vacancy_count",
+                color_discrete_sequence=["#0284c7"]
+            )
+            fig_skills = apply_clean_layout(fig_skills, height=calc_height)
+            fig_skills.update_traces(
+                textposition="inside",
+                insidetextfont=dict(color="#ffffff", size=10),
+                width=0.42
+            )
+            show_chart(fig_skills)
+            note = vacancy_note(load_vacancy_counts(), reg_lookup, selected_track, selected_level, is_en)
+            if note:
+                st.caption(note)
+        else:
+            st.caption(f"{L['empty_skills']} {reg_lookup}.")
+
     else:
-        st.caption(f"{L['empty_skills']} {reg_lookup}.")
+        if not df_arxiv.empty:
+            st.caption(L["future_caption"])
+            total_items = len(df_arxiv)
+            for idx, row in df_arxiv.iterrows():
+                readiness_pct = int(min(92, max(38, 85 - (idx * (45 // max(1, total_items - 1))))))
 
-else:
-    if not df_arxiv.empty:
-        st.caption(L["future_caption"])
-        total_items = len(df_arxiv)
-        for idx, row in df_arxiv.iterrows():
-            readiness_pct = int(min(92, max(38, 85 - (idx * (45 // max(1, total_items - 1))))))
+                if readiness_pct >= 75:
+                    stage_label = L["stage_high"]
+                    time_est = L["time_1_3"]
+                elif readiness_pct >= 55:
+                    stage_label = L["stage_frontier"]
+                    time_est = L["time_3_6"]
+                else:
+                    stage_label = L["stage_early"]
+                    time_est = L["time_6_9"]
 
-            if readiness_pct >= 75:
-                stage_label = L["stage_high"]
-                time_est = L["time_1_3"]
-            elif readiness_pct >= 55:
-                stage_label = L["stage_frontier"]
-                time_est = L["time_3_6"]
-            else:
-                stage_label = L["stage_early"]
-                time_est = L["time_6_9"]
+                raw_summary = row.get("signal_summary", "")
+                role_display = str(row.get("predicted_role", "Emerging Specialist"))
+                desc_display = raw_summary
 
-            raw_summary = row.get("signal_summary", "")
-            role_display = str(row.get("predicted_role", "Emerging Specialist"))
-            desc_display = raw_summary
+                try:
+                    parsed_json = json.loads(raw_summary)
+                    if isinstance(parsed_json, dict):
+                        desc_display = parsed_json.get("en" if is_en else "ua", "")
+                        if is_en:
+                            role_display = parsed_json.get("role_en", role_display)
+                        else:
+                            role_display = parsed_json.get("role_ua", role_display)
+                except Exception:
+                    pass
 
-            try:
-                parsed_json = json.loads(raw_summary)
-                if isinstance(parsed_json, dict):
-                    desc_display = parsed_json.get("en" if is_en else "ua", "")
-                    if is_en:
-                        role_display = parsed_json.get("role_en", role_display)
-                    else:
-                        role_display = parsed_json.get("role_ua", role_display)
-            except Exception:
-                pass
-
-            st.markdown(f"""
+                st.markdown(f"""
             <div class="future-role-card">
               <div class="future-role-header">
                 <span class="future-role-title">{role_display}</span>
@@ -626,497 +640,490 @@ else:
               <div class="future-role-desc">{desc_display}</div>
             </div>
             """, unsafe_allow_html=True)
-    else:
-        st.caption(L["empty_arxiv"])
-
-
-
-# ==========================================
-# ГОЛОВНИЙ ГРАФІК: У СКІЛЬКИ РАЗІВ БІЛЬШЕ, НІЖ У ГРУДНІ 2023 (ui_overview.py)
-# ==========================================
-st.markdown("<br>", unsafe_allow_html=True)
-ui_overview.render_growth(supabase, is_en)
-
-# ==========================================
-# ДОСЛІДЖЕННЯ ШІ: ЗРОСТАННЯ АВТОНОМНОСТІ ПРОТИ ЛЮДСЬКОГО НАГЛЯДУ (ui_overview.py)
-# ==========================================
-st.markdown("<br>", unsafe_allow_html=True)
-ui_overview.render_research(supabase, is_en)
-st.markdown("<br>", unsafe_allow_html=True)
-
-with st.expander("Detailed series: autonomy horizon and capability index (ECI)" if is_en
-                 else "Детальні ряди: горизонт автономності та індекс здатності (ECI)"):
-    # ==========================================
-    # ЧАСОВИЙ ГРАФІК: АВТОНОМНІСТЬ МОДЕЛІ-ЛІДЕРА У ШКАЛІ SAI_T
-    # ==========================================
-    # Формула SAI_T, еталон і стеля METR визначені в одному місці - core/scales.py
-    # (той самий модуль рахує щоденні значення в fct_metric_values).
-    from core.scales import sai_t, hours_at_sai_t, beyond_ceiling, INSTRUMENT_CEILING_H, REFERENCE_H
-    DOUBLING_RANGE_MONTHS = (3.5, 7.0)     # історичний діапазон подвоєння спроможностей
-    PROJECTION_MAX_YEARS = 6
-    DAYS_PER_MONTH = 30.4375
-    REQUIRED_COLS = {"source", "metric", "model_name", "release_date", "value_hours"}
-    HISTORY_START = pd.Timestamp("2023-01-01")   # за замовчуванням показуємо еру GPT-4 і далі
-    show_full = False
-
-    # series_id = "<source>|<metric>" -> (підпис EN, підпис UA, колір)
-    SERIES_META = {
-        "METR|T50":                 ("METR T50 (software, 50%)",      "METR T50 (ПЗ-завдання, 50%)", "#4f46e5"),
-        "METR|T80":                 ("METR T80 (80%)",                "METR T80 (80%)",              "#0284c7"),
-        "UK_AISI_CYBER|T80":        ("UK AISI cyber T80",             "UK AISI кібер T80",           "#dc2626"),
-        "REDWOOD_NOCOT|NOCOT_T50":  ("Redwood no-CoT T50 (auxiliary)", "Redwood no-CoT T50 (допоміжна)", "#64748b"),
-    }
-    DEFAULT_SERIES = ["METR|T50", "UK_AISI_CYBER|T80"]
-
-    def series_label(sid):
-        meta = SERIES_META.get(sid)
-        if meta:
-            return meta[0] if is_en else meta[1]
-        return sid.replace("|", " ")
-
-    def series_color(sid):
-        meta = SERIES_META.get(sid)
-        return meta[2] if meta else "#0f766e"
-
-    def short_name(name):
-        """gpt-5-2025-08-07 -> gpt-5 (дата в кінці назви зайва для підпису)."""
-        return re.sub(r"[-_]?20\d{2}-?\d{2}-?\d{2}$", "", str(name))
-
-    def hex_to_rgba(color, alpha):
-        c = color.lstrip("#")
-        r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
-        return f"rgba({r},{g},{b},{alpha})"
-
-    def project_sai(t0_hours, doubling_months, months):
-        """SAI_T при експоненційному зростанні горизонту; обрізається на 100% (еталон)."""
-        grown = t0_hours * np.power(2.0, np.asarray(months, dtype=float) / doubling_months)
-        return np.minimum(sai_t(grown), 100.0)
-
-    def fmt_hours(h):
-        return f"{h:.1f}" if h < 100 else f"{h:.0f}"
-
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown(f"<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin-bottom:8px;'>{L['horizon_title']}</div>", unsafe_allow_html=True)
-
-    if df_hor.empty or not REQUIRED_COLS.issubset(df_hor.columns):
-        st.info("Data synchronization in progress." if is_en else "Триває збір даних горизонтів.")
-        if hor_error:
-            st.caption(f"⚠️ fct_autonomy_horizons: {hor_error}")
-        elif not df_hor.empty:
-            st.caption("⚠️ Missing columns: " + ", ".join(sorted(REQUIRED_COLS - set(df_hor.columns))))
-    else:
-        d = df_hor.copy()
-        d["release_date"] = pd.to_datetime(d["release_date"], errors="coerce", utc=True).dt.tz_localize(None)
-        d["value_hours"] = pd.to_numeric(d["value_hours"], errors="coerce")
-        for ci_col in ("ci_low", "ci_high"):
-            d[ci_col] = pd.to_numeric(d[ci_col], errors="coerce") if ci_col in d.columns else np.nan
-        d = d.dropna(subset=["release_date", "value_hours", "model_name"])
-        d = d[d["value_hours"] > 0]
-        d["series_id"] = d["source"].astype(str) + "|" + d["metric"].astype(str)
-
-        available = sorted(d["series_id"].unique().tolist(), key=lambda s: (s not in SERIES_META, list(SERIES_META).index(s) if s in SERIES_META else 0, s))
-        defaults = [s for s in DEFAULT_SERIES if s in available] or available[:1]
-
-        selected_series = st.multiselect(
-            "Series" if is_en else "Ряди даних",
-            options=available,
-            default=defaults,
-            format_func=series_label,
-            label_visibility="collapsed"
-        )
-        col_full, col_proj = st.columns(2)
-        with col_full:
-            show_full = st.checkbox(
-                "Full history (from 2019)" if is_en else "Вся історія (з 2019)",
-                value=False
-            )
-        with col_proj:
-            show_proj = st.checkbox(
-                "Projection to the reference" if is_en else "Проєкція до еталона",
-                value=True
-            )
-
-        d_sel = d[d["series_id"].isin(selected_series)]
-        if not show_full:
-            d_sel = d_sel[d_sel["release_date"] >= HISTORY_START]
-
-        if not selected_series:
-            st.caption("Select at least one series." if is_en else "Оберіть хоча б один ряд.")
-        elif d_sel.empty:
-            st.caption("No data for the selected series." if is_en else "Немає даних для обраних рядів.")
         else:
-            show_ceiling = "METR|T50" in selected_series
-            primary_sid = "METR|T50" if show_ceiling else selected_series[0]
-            x_min, x_max = d_sel["release_date"].min(), d_sel["release_date"].max()
+            st.caption(L["empty_arxiv"])
 
-            fig_tl = go.Figure()
-            notes = []
-            primary = None   # дані лідера основного ряду для проєкції
+with tab_aut:
+    # ==========================================
+    # ДОСЛІДЖЕННЯ ШІ: ЗРОСТАННЯ АВТОНОМНОСТІ ПРОТИ ЛЮДСЬКОГО НАГЛЯДУ (ui_overview.py)
+    # ==========================================
+    st.markdown("<br>", unsafe_allow_html=True)
+    ui_overview.render_research(supabase, is_en)
+    st.markdown("<br>", unsafe_allow_html=True)
 
-            for sid in selected_series:
-                sub = d_sel[d_sel["series_id"] == sid].sort_values("release_date")
-                # одна точка на модель (найсвіжіший замір)
-                sub = sub.drop_duplicates(subset=["model_name"], keep="last").sort_values("release_date").reset_index(drop=True)
-                if sub.empty:
-                    continue
+    with st.expander("Detailed series: autonomy horizon and capability index (ECI)" if is_en
+                     else "Детальні ряди: горизонт автономності та індекс здатності (ECI)"):
+        # ==========================================
+        # ЧАСОВИЙ ГРАФІК: АВТОНОМНІСТЬ МОДЕЛІ-ЛІДЕРА У ШКАЛІ SAI_T
+        # ==========================================
+        # Формула SAI_T, еталон і стеля METR визначені в одному місці - core/scales.py
+        # (той самий модуль рахує щоденні значення в fct_metric_values).
+        from core.scales import sai_t, hours_at_sai_t, beyond_ceiling, INSTRUMENT_CEILING_H, REFERENCE_H
+        DOUBLING_RANGE_MONTHS = (3.5, 7.0)     # історичний діапазон подвоєння спроможностей
+        PROJECTION_MAX_YEARS = 6
+        DAYS_PER_MONTH = 30.4375
+        REQUIRED_COLS = {"source", "metric", "model_name", "release_date", "value_hours"}
+        HISTORY_START = pd.Timestamp("2023-01-01")   # за замовчуванням показуємо еру GPT-4 і далі
+        show_full = False
 
-                color = series_color(sid)
-                name = series_label(sid)
-                sub["frontier"] = sub["value_hours"].cummax()
-                sub["is_record"] = sub["value_hours"] >= sub["frontier"]
-                recs = sub[sub["is_record"]].reset_index(drop=True)
-                others = sub[~sub["is_record"]]
+        # series_id = "<source>|<metric>" -> (підпис EN, підпис UA, колір)
+        SERIES_META = {
+            "METR|T50":                 ("METR T50 (software, 50%)",      "METR T50 (ПЗ-завдання, 50%)", "#4f46e5"),
+            "METR|T80":                 ("METR T80 (80%)",                "METR T80 (80%)",              "#0284c7"),
+            "UK_AISI_CYBER|T80":        ("UK AISI cyber T80",             "UK AISI кібер T80",           "#dc2626"),
+            "REDWOOD_NOCOT|NOCOT_T50":  ("Redwood no-CoT T50 (auxiliary)", "Redwood no-CoT T50 (допоміжна)", "#64748b"),
+        }
+        DEFAULT_SERIES = ["METR|T50", "UK_AISI_CYBER|T80"]
 
-                # решта моделей - напівпрозорі точки
-                if not others.empty:
+        def series_label(sid):
+            meta = SERIES_META.get(sid)
+            if meta:
+                return meta[0] if is_en else meta[1]
+            return sid.replace("|", " ")
+
+        def series_color(sid):
+            meta = SERIES_META.get(sid)
+            return meta[2] if meta else "#0f766e"
+
+        def short_name(name):
+            """gpt-5-2025-08-07 -> gpt-5 (дата в кінці назви зайва для підпису)."""
+            return re.sub(r"[-_]?20\d{2}-?\d{2}-?\d{2}$", "", str(name))
+
+        def hex_to_rgba(color, alpha):
+            c = color.lstrip("#")
+            r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
+            return f"rgba({r},{g},{b},{alpha})"
+
+        def project_sai(t0_hours, doubling_months, months):
+            """SAI_T при експоненційному зростанні горизонту; обрізається на 100% (еталон)."""
+            grown = t0_hours * np.power(2.0, np.asarray(months, dtype=float) / doubling_months)
+            return np.minimum(sai_t(grown), 100.0)
+
+        def fmt_hours(h):
+            return f"{h:.1f}" if h < 100 else f"{h:.0f}"
+
+        st.markdown("<br>", unsafe_allow_html=True)
+        st.markdown(f"<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin-bottom:8px;'>{L['horizon_title']}</div>", unsafe_allow_html=True)
+
+        if df_hor.empty or not REQUIRED_COLS.issubset(df_hor.columns):
+            st.info("Data synchronization in progress." if is_en else "Триває збір даних горизонтів.")
+            if hor_error:
+                st.caption(f"⚠️ fct_autonomy_horizons: {hor_error}")
+            elif not df_hor.empty:
+                st.caption("⚠️ Missing columns: " + ", ".join(sorted(REQUIRED_COLS - set(df_hor.columns))))
+        else:
+            d = df_hor.copy()
+            d["release_date"] = pd.to_datetime(d["release_date"], errors="coerce", utc=True).dt.tz_localize(None)
+            d["value_hours"] = pd.to_numeric(d["value_hours"], errors="coerce")
+            for ci_col in ("ci_low", "ci_high"):
+                d[ci_col] = pd.to_numeric(d[ci_col], errors="coerce") if ci_col in d.columns else np.nan
+            d = d.dropna(subset=["release_date", "value_hours", "model_name"])
+            d = d[d["value_hours"] > 0]
+            d["series_id"] = d["source"].astype(str) + "|" + d["metric"].astype(str)
+
+            available = sorted(d["series_id"].unique().tolist(), key=lambda s: (s not in SERIES_META, list(SERIES_META).index(s) if s in SERIES_META else 0, s))
+            defaults = [s for s in DEFAULT_SERIES if s in available] or available[:1]
+
+            selected_series = st.multiselect(
+                "Series" if is_en else "Ряди даних",
+                options=available,
+                default=defaults,
+                format_func=series_label,
+                label_visibility="collapsed"
+            )
+            col_full, col_proj = st.columns(2)
+            with col_full:
+                show_full = st.checkbox(
+                    "Full history (from 2019)" if is_en else "Вся історія (з 2019)",
+                    value=False
+                )
+            with col_proj:
+                show_proj = st.checkbox(
+                    "Projection to the reference" if is_en else "Проєкція до еталона",
+                    value=True
+                )
+
+            d_sel = d[d["series_id"].isin(selected_series)]
+            if not show_full:
+                d_sel = d_sel[d_sel["release_date"] >= HISTORY_START]
+
+            if not selected_series:
+                st.caption("Select at least one series." if is_en else "Оберіть хоча б один ряд.")
+            elif d_sel.empty:
+                st.caption("No data for the selected series." if is_en else "Немає даних для обраних рядів.")
+            else:
+                show_ceiling = "METR|T50" in selected_series
+                primary_sid = "METR|T50" if show_ceiling else selected_series[0]
+                x_min, x_max = d_sel["release_date"].min(), d_sel["release_date"].max()
+
+                fig_tl = go.Figure()
+                notes = []
+                primary = None   # дані лідера основного ряду для проєкції
+
+                for sid in selected_series:
+                    sub = d_sel[d_sel["series_id"] == sid].sort_values("release_date")
+                    # одна точка на модель (найсвіжіший замір)
+                    sub = sub.drop_duplicates(subset=["model_name"], keep="last").sort_values("release_date").reset_index(drop=True)
+                    if sub.empty:
+                        continue
+
+                    color = series_color(sid)
+                    name = series_label(sid)
+                    sub["frontier"] = sub["value_hours"].cummax()
+                    sub["is_record"] = sub["value_hours"] >= sub["frontier"]
+                    recs = sub[sub["is_record"]].reset_index(drop=True)
+                    others = sub[~sub["is_record"]]
+
+                    # решта моделей - напівпрозорі точки
+                    if not others.empty:
+                        fig_tl.add_trace(go.Scatter(
+                            x=others["release_date"], y=sai_t(others["value_hours"]),
+                            mode="markers",
+                            marker=dict(size=6, color=color, opacity=0.3),
+                            text=others["model_name"],
+                            customdata=others["value_hours"],
+                            hovertemplate="%{text}<br>%{customdata:.2f} h · SAI_T %{y:.0f}%<extra>" + name + "</extra>",
+                            showlegend=False
+                        ))
+
+                    # лінія лідера (ступінчаста)
                     fig_tl.add_trace(go.Scatter(
-                        x=others["release_date"], y=sai_t(others["value_hours"]),
-                        mode="markers",
-                        marker=dict(size=6, color=color, opacity=0.3),
-                        text=others["model_name"],
-                        customdata=others["value_hours"],
-                        hovertemplate="%{text}<br>%{customdata:.2f} h · SAI_T %{y:.0f}%<extra>" + name + "</extra>",
+                        x=sub["release_date"], y=sai_t(sub["frontier"]),
+                        mode="lines",
+                        line=dict(color=color, width=2, shape="hv"),
+                        name=name,
+                        hoverinfo="skip"
+                    ))
+
+                    # рекордсмени: підписуємо лише останніх п'ять, щоб текст не накладався
+                    n_rec = len(recs)
+                    label_from = max(0, n_rec - 5)
+                    rec_text = [short_name(n) if (sid == primary_sid and i >= label_from) else "" for i, n in enumerate(recs["model_name"])]
+                    rec_pos = ["bottom right" if (n_rec - 1 - i) % 2 == 0 else "top left" for i in range(n_rec)]
+                    # точки понад стелю набору задач METR - оцінка, а не надійний вимір:
+                    # малюємо порожнім кружечком і пишемо це в підказці
+                    is_metr = sid.startswith("METR|")
+                    est = [is_metr and beyond_ceiling(v) for v in recs["value_hours"]]
+                    est_note = ("<br><i>estimate: above the METR task ceiling (16 h)</i>" if is_en
+                                else "<br><i>оцінка: понад стелю задач METR (16 год)</i>")
+                    fig_tl.add_trace(go.Scatter(
+                        x=recs["release_date"], y=sai_t(recs["value_hours"]),
+                        mode="markers+text",
+                        marker=dict(size=[11 if e else 9 for e in est], color=color,
+                                    symbol=["circle-open" if e else "circle" for e in est],
+                                    line=dict(width=2, color=color)),
+                        text=rec_text,
+                        textposition=rec_pos,
+                        textfont=dict(size=9, color="#0f172a"),
+                        hovertext=recs["model_name"],
+                        customdata=[[float(v), est_note if e else ""] for v, e in zip(recs["value_hours"], est)],
+                        hovertemplate="%{hovertext}<br>%{customdata[0]:.2f} h · SAI_T %{y:.0f}%%{customdata[1]}<extra>" + name + "</extra>",
                         showlegend=False
                     ))
 
-                # лінія лідера (ступінчаста)
+                    last = recs.iloc[-1]
+
+                    # довірчий інтервал останнього рекорду (вус у шкалі SAI_T)
+                    if pd.notna(last["ci_low"]) and pd.notna(last["ci_high"]) and last["ci_low"] > 0:
+                        y_c = float(sai_t(last["value_hours"]))
+                        fig_tl.add_trace(go.Scatter(
+                            x=[last["release_date"]], y=[y_c],
+                            mode="markers",
+                            marker=dict(size=1, opacity=0, color=color),
+                            error_y=dict(type="data", symmetric=False,
+                                         array=[float(sai_t(last["ci_high"])) - y_c],
+                                         arrayminus=[y_c - float(sai_t(last["ci_low"]))],
+                                         color=color, thickness=1.5, width=5),
+                            hoverinfo="skip", showlegend=False
+                        ))
+
+                    # підпис: останній вимір + час подвоєння лідера
+                    line = f"**{name}:** " + (
+                        f"last measurement {sub['release_date'].max():%Y-%m-%d}" if is_en
+                        else f"останній вимір {sub['release_date'].max():%Y-%m-%d}"
+                    )
+                    dbl_months = None
+                    if n_rec >= 2:
+                        span_days = (recs["release_date"].iloc[-1] - recs["release_date"].iloc[0]).days
+                        growth = recs["value_hours"].iloc[-1] / recs["value_hours"].iloc[0]
+                        if span_days > 0 and growth > 1:
+                            dbl_months = span_days / DAYS_PER_MONTH / np.log2(growth)
+                            line += (f", leader doubling ~{dbl_months:.1f} mo." if is_en
+                                     else f", подвоєння лідера ~{dbl_months:.1f} міс.")
+                    notes.append(line)
+
+                    if sid == primary_sid:
+                        primary = {
+                            "name": name, "color": color, "t0": last["release_date"],
+                            "T0": float(last["value_hours"]), "model": short_name(last["model_name"]),
+                            "ci_low": last["ci_low"], "ci_high": last["ci_high"],
+                            "dbl": dbl_months,
+                        }
+
+                # ---- проєкція напрямку до еталона (ілюстративна екстраполяція) ----
+                x_end = x_max + pd.Timedelta(days=200)
+                proj_caption = None
+                T_cross = hours_at_sai_t(100.0)              # горизонт, де SAI_T = 100%
+                if show_proj and primary and primary["T0"] < T_cross:
+                    T0, t0, color = primary["T0"], primary["t0"], primary["color"]
+                    d_c = primary["dbl"] if primary["dbl"] else float(np.sqrt(DOUBLING_RANGE_MONTHS[0] * DOUBLING_RANGE_MONTHS[1]))
+                    d_f = min(DOUBLING_RANGE_MONTHS[0], d_c)
+                    d_s = max(DOUBLING_RANGE_MONTHS[1], d_c)
+                    n_dbl = float(np.log2(T_cross / T0))
+                    m_end = min(n_dbl * d_s, PROJECTION_MAX_YEARS * 12.0)
+                    months = np.linspace(0.0, m_end, 80)
+                    dates = [t0 + pd.Timedelta(days=float(m) * DAYS_PER_MONTH) for m in months]
+
+                    # смуга невизначеності між швидким і повільним подвоєнням
+                    fig_tl.add_trace(go.Scatter(
+                        x=dates, y=project_sai(T0, d_s, months),
+                        mode="lines", line=dict(width=0), hoverinfo="skip", showlegend=False
+                    ))
+                    fig_tl.add_trace(go.Scatter(
+                        x=dates, y=project_sai(T0, d_f, months),
+                        mode="lines", line=dict(width=0),
+                        fill="tonexty", fillcolor=hex_to_rgba(color, 0.12),
+                        hoverinfo="skip", showlegend=False
+                    ))
+                    m_c = n_dbl * d_c
+                    months_c = np.append(months[months < m_c], m_c) if m_c <= m_end else months
+                    dates_c = [t0 + pd.Timedelta(days=float(m) * DAYS_PER_MONTH) for m in months_c]
+                    fig_tl.add_trace(go.Scatter(
+                        x=dates_c, y=project_sai(T0, d_c, months_c),
+                        mode="lines", line=dict(color=color, width=2, dash="dot"),
+                        name="Projection (illustrative)" if is_en else "Проєкція (ілюстративна)",
+                        hoverinfo="skip"
+                    ))
+
+                    def cross_date(dm):
+                        return t0 + pd.Timedelta(days=n_dbl * dm * DAYS_PER_MONTH)
+
+                    c_central = cross_date(d_c)
+                    if n_dbl * d_c <= m_end:
+                        fig_tl.add_trace(go.Scatter(
+                            x=[c_central], y=[100.0],
+                            mode="markers+text",
+                            marker=dict(size=11, color=color, symbol="diamond"),
+                            text=[f"≈ {c_central:%Y-%m}"], textposition="bottom left",
+                            textfont=dict(size=10, color="#0f172a"),
+                            hoverinfo="skip", showlegend=False
+                        ))
+                    x_end = dates[-1] + pd.Timedelta(days=60)
+
+                    if is_en:
+                        proj_caption = (
+                            f"Distance to the reference from the latest record ({primary['model']}): ≈ {n_dbl:.1f} doublings. "
+                        f"At a doubling time of {d_c:.1f} months this is ≈ {c_central:%Y-%m} "
+                        f"(band for {d_f:.1f}–{d_s:.1f} months: {cross_date(d_f):%Y-%m} … {cross_date(d_s):%Y-%m})."
+                        )
+                    else:
+                        proj_caption = (
+                            f"Відстань до еталона від останнього рекорду ({primary['model']}): ≈ {n_dbl:.1f} подвоєнь. "
+                        f"При подвоєнні кожні {d_c:.1f} міс. це ≈ {c_central:%Y-%m} "
+                        f"(смуга для {d_f:.1f}–{d_s:.1f} міс.: {cross_date(d_f):%Y-%m} … {cross_date(d_s):%Y-%m})."
+                        )
+
+                # критична точка: еталон 1 людино-рік (100%)
                 fig_tl.add_trace(go.Scatter(
-                    x=sub["release_date"], y=sai_t(sub["frontier"]),
-                    mode="lines",
-                    line=dict(color=color, width=2, shape="hv"),
-                    name=name,
-                    hoverinfo="skip"
+                    x=[x_min, x_end], y=[100.0, 100.0],
+                    mode="lines+text",
+                    line=dict(color="#b91c1c", width=1.5),
+                    text=["Reference: 1 human-year (2 080 h)" if is_en else "Еталон: 1 людино-рік (2 080 год)", ""],
+                    textposition="bottom right",
+                    textfont=dict(size=9, color="#b91c1c"),
+                    hoverinfo="skip", showlegend=False
                 ))
 
-                # рекордсмени: підписуємо лише останніх п'ять, щоб текст не накладався
-                n_rec = len(recs)
-                label_from = max(0, n_rec - 5)
-                rec_text = [short_name(n) if (sid == primary_sid and i >= label_from) else "" for i, n in enumerate(recs["model_name"])]
-                rec_pos = ["bottom right" if (n_rec - 1 - i) % 2 == 0 else "top left" for i in range(n_rec)]
-                # точки понад стелю набору задач METR - оцінка, а не надійний вимір:
-                # малюємо порожнім кружечком і пишемо це в підказці
-                is_metr = sid.startswith("METR|")
-                est = [is_metr and beyond_ceiling(v) for v in recs["value_hours"]]
-                est_note = ("<br><i>estimate: above the METR task ceiling (16 h)</i>" if is_en
-                            else "<br><i>оцінка: понад стелю задач METR (16 год)</i>")
+                # стеля вимірювань METR (16 год) у шкалі SAI_T
+                if show_ceiling:
+                    fig_tl.add_trace(go.Scatter(
+                        x=[x_min, x_max], y=[float(sai_t(INSTRUMENT_CEILING_H))] * 2,
+                        mode="lines+text",
+                        line=dict(color="#dc2626", width=1, dash="dash"),
+                        text=["METR ceiling 16h" if is_en else "Стеля METR 16 год", ""],
+                        textposition="top right",
+                        textfont=dict(size=9, color="#dc2626"),
+                        hoverinfo="skip", showlegend=False
+                    ))
+
+                # права вісь: ті самі позиції в годинах
+                hour_ticks = [0.1, 1, 4, 16, 64, 260, 1040, REFERENCE_H]
+                hour_text = [f"{h:g} h" if is_en else f"{h:g} год" for h in hour_ticks[:-1]] + \
+                            ["2080 h" if is_en else "2080 год"]
                 fig_tl.add_trace(go.Scatter(
-                    x=recs["release_date"], y=sai_t(recs["value_hours"]),
+                    x=[x_min], y=[0], yaxis="y2", mode="markers",
+                    marker=dict(opacity=0, size=1), hoverinfo="skip", showlegend=False
+                ))
+
+                pct_ticks = [0, 20, 40, 60, 80, 100]
+                fig_tl.update_layout(
+                    height=400,
+                    paper_bgcolor="#ffffff",
+                    plot_bgcolor="#ffffff",
+                    margin=dict(l=10, r=10, t=10, b=10),
+                    font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
+                    xaxis=dict(showgrid=False, range=[x_min - pd.Timedelta(days=45), x_end], automargin=True),
+                    yaxis=dict(
+                        range=[0, 110], tickvals=pct_ticks, ticktext=[f"{p}%" for p in pct_ticks],
+                        showgrid=True, gridcolor="#f1f5f9", automargin=True, title_standoff=8,
+                        title="SAI_T, % of reference" if is_en else "SAI_T, % від еталона"
+                    ),
+                    yaxis2=dict(
+                        overlaying="y", side="right", range=[0, 110],
+                        tickvals=[float(sai_t(h)) for h in hour_ticks], ticktext=hour_text,
+                        showgrid=False, tickfont=dict(size=9, color="#64748b"), automargin=True
+                    ),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0, font=dict(size=9)),
+                    showlegend=True
+                )
+                show_chart(fig_tl)
+
+                if primary:
+                    cur = float(sai_t(primary["T0"]))
+                    cur_txt = f"{cur:.0f}%"
+                    if pd.notna(primary["ci_low"]) and pd.notna(primary["ci_high"]) and primary["ci_low"] > 0:
+                        cur_txt += f" ({float(sai_t(primary['ci_low'])):.0f}–{float(sai_t(primary['ci_high'])):.0f}%)"
+                    st.caption(
+                        f"**Current SAI_T of the leader ({primary['model']}):** {cur_txt}, horizon {fmt_hours(primary['T0'])} h."
+                        if is_en else
+                        f"**Поточний SAI_T лідера ({primary['model']}):** {cur_txt}, горизонт {fmt_hours(primary['T0'])} год."
+                    )
+                    if primary["name"] == series_label("METR|T50") and beyond_ceiling(primary["T0"]):
+                        st.caption(
+                            "○ Empty circle = estimate: the value is above the longest METR tasks (16 h), "
+                        "where the instrument no longer measures reliably."
+                            if is_en else
+                            "○ Порожній кружечок = оцінка: значення вище за найдовші задачі METR (16 год), "
+                        "де інструмент уже не вимірює надійно."
+                        )
+                for n in notes:
+                    st.caption(n)
+                if proj_caption:
+                    st.caption(proj_caption)
+                    st.caption(
+                        "Illustrative extrapolation, not a forecast: it assumes exponential growth to continue. "
+                    "The reference is a scale of task length, not the moment of loss of control."
+                        if is_en else
+                        "Ілюстративна екстраполяція, а не прогноз: вона припускає, що експоненційне зростання триватиме. "
+                    "Еталон це шкала довжини завдання, а не момент втрати контролю."
+                    )
+                st.caption(
+                    "Series come from different benchmarks and are not directly comparable."
+                    if is_en else
+                    "Ряди походять з різних бенчмарків і не є прямо порівнюваними."
+                )
+
+        # ==========================================
+        # ЗАГАЛЬНА ЗДАТНІСТЬ МОДЕЛІ-ЛІДЕРА (EPOCH CAPABILITIES INDEX)
+        # ==========================================
+        ECI_COLOR = "#0d9488"
+
+        st.markdown("<br>", unsafe_allow_html=True)
+        st.markdown(f"<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin-bottom:8px;'>{L['capability_title']}</div>", unsafe_allow_html=True)
+
+        if df_eci.empty or not {"model_name", "release_date", "eci"}.issubset(df_eci.columns):
+            st.info("Data synchronization in progress." if is_en else "Триває збір даних індексу здатності.")
+            if eci_error:
+                st.caption(f"⚠️ fct_capability_index: {eci_error}")
+        else:
+            e = df_eci.copy()
+            e["release_date"] = pd.to_datetime(e["release_date"], errors="coerce", utc=True).dt.tz_localize(None)
+            for col in ("eci", "ci_low", "ci_high"):
+                e[col] = pd.to_numeric(e[col], errors="coerce") if col in e.columns else np.nan
+            e["label"] = e["display_name"].fillna(e["model_name"]) if "display_name" in e.columns else e["model_name"]
+            e = e.dropna(subset=["release_date", "eci"])
+            if not show_full:
+                e = e[e["release_date"] >= HISTORY_START]
+
+            if e.empty:
+                st.caption("No data for the selected period." if is_en else "Немає даних за обраний період.")
+            else:
+                e = e.sort_values("release_date").reset_index(drop=True)
+                e["frontier"] = e["eci"].cummax()
+                e["is_record"] = e["eci"] >= e["frontier"]
+                recs = e[e["is_record"]].reset_index(drop=True)
+                others = e[~e["is_record"]]
+
+                fig_eci = go.Figure()
+                if not others.empty:
+                    fig_eci.add_trace(go.Scatter(
+                        x=others["release_date"], y=others["eci"],
+                        mode="markers",
+                        marker=dict(size=6, color=ECI_COLOR, opacity=0.25),
+                        text=others["label"],
+                        hovertemplate="%{text}<br>ECI %{y:.1f}<extra></extra>",
+                        showlegend=False
+                    ))
+
+                fig_eci.add_trace(go.Scatter(
+                    x=e["release_date"], y=e["frontier"],
+                    mode="lines",
+                    line=dict(color=ECI_COLOR, width=2, shape="hv"),
+                    hoverinfo="skip",
+                    showlegend=False
+                ))
+
+                n_rec = len(recs)
+                label_from = max(0, n_rec - 4)
+                rec_text = [str(n) if i >= label_from else "" for i, n in enumerate(recs["label"])]
+                rec_pos = ["bottom right" if (n_rec - 1 - i) % 2 == 0 else "top left" for i in range(n_rec)]
+                err_up = (recs["ci_high"] - recs["eci"]).fillna(0).clip(lower=0)
+                err_dn = (recs["eci"] - recs["ci_low"]).fillna(0).clip(lower=0)
+                fig_eci.add_trace(go.Scatter(
+                    x=recs["release_date"], y=recs["eci"],
                     mode="markers+text",
-                    marker=dict(size=[11 if e else 9 for e in est], color=color,
-                                symbol=["circle-open" if e else "circle" for e in est],
-                                line=dict(width=2, color=color)),
+                    marker=dict(size=9, color=ECI_COLOR),
+                    error_y=dict(type="data", symmetric=False, array=err_up, arrayminus=err_dn,
+                                 color=ECI_COLOR, thickness=1, width=3),
                     text=rec_text,
                     textposition=rec_pos,
                     textfont=dict(size=9, color="#0f172a"),
-                    hovertext=recs["model_name"],
-                    customdata=[[float(v), est_note if e else ""] for v, e in zip(recs["value_hours"], est)],
-                    hovertemplate="%{hovertext}<br>%{customdata[0]:.2f} h · SAI_T %{y:.0f}%%{customdata[1]}<extra>" + name + "</extra>",
+                    hovertext=recs["label"],
+                    hovertemplate="%{hovertext}<br>ECI %{y:.1f}<extra></extra>",
                     showlegend=False
                 ))
 
-                last = recs.iloc[-1]
-
-                # довірчий інтервал останнього рекорду (вус у шкалі SAI_T)
-                if pd.notna(last["ci_low"]) and pd.notna(last["ci_high"]) and last["ci_low"] > 0:
-                    y_c = float(sai_t(last["value_hours"]))
-                    fig_tl.add_trace(go.Scatter(
-                        x=[last["release_date"]], y=[y_c],
-                        mode="markers",
-                        marker=dict(size=1, opacity=0, color=color),
-                        error_y=dict(type="data", symmetric=False,
-                                     array=[float(sai_t(last["ci_high"])) - y_c],
-                                     arrayminus=[y_c - float(sai_t(last["ci_low"]))],
-                                     color=color, thickness=1.5, width=5),
-                        hoverinfo="skip", showlegend=False
-                    ))
-
-                # підпис: останній вимір + час подвоєння лідера
-                line = f"**{name}:** " + (
-                    f"last measurement {sub['release_date'].max():%Y-%m-%d}" if is_en
-                    else f"останній вимір {sub['release_date'].max():%Y-%m-%d}"
+                y_lo = float((e["ci_low"].fillna(e["eci"])).min()) - 3
+                y_hi = float((e["ci_high"].fillna(e["eci"])).max()) + 4
+                fig_eci.update_layout(
+                    height=320,
+                    paper_bgcolor="#ffffff",
+                    plot_bgcolor="#ffffff",
+                    margin=dict(l=10, r=10, t=10, b=10),
+                    font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
+                    xaxis=dict(showgrid=False, range=[e["release_date"].min() - pd.Timedelta(days=30), e["release_date"].max() + pd.Timedelta(days=75)], automargin=True),
+                    yaxis=dict(range=[y_lo, y_hi], showgrid=True, gridcolor="#f1f5f9", title="ECI", automargin=True, title_standoff=8),
+                    showlegend=False
                 )
-                dbl_months = None
-                if n_rec >= 2:
-                    span_days = (recs["release_date"].iloc[-1] - recs["release_date"].iloc[0]).days
-                    growth = recs["value_hours"].iloc[-1] / recs["value_hours"].iloc[0]
-                    if span_days > 0 and growth > 1:
-                        dbl_months = span_days / DAYS_PER_MONTH / np.log2(growth)
-                        line += (f", leader doubling ~{dbl_months:.1f} mo." if is_en
-                                 else f", подвоєння лідера ~{dbl_months:.1f} міс.")
-                notes.append(line)
+                show_chart(fig_eci)
 
-                if sid == primary_sid:
-                    primary = {
-                        "name": name, "color": color, "t0": last["release_date"],
-                        "T0": float(last["value_hours"]), "model": short_name(last["model_name"]),
-                        "ci_low": last["ci_low"], "ci_high": last["ci_high"],
-                        "dbl": dbl_months,
-                    }
+                leader = recs.iloc[-1]
+                cap = (f"Current record: {leader['label']} (ECI {leader['eci']:.1f}), last measurement {e['release_date'].max():%Y-%m-%d}"
+                       if is_en else
+                       f"Поточний рекорд: {leader['label']} (ECI {leader['eci']:.1f}), останній вимір {e['release_date'].max():%Y-%m-%d}")
+                st.caption(cap)
 
-            # ---- проєкція напрямку до еталона (ілюстративна екстраполяція) ----
-            x_end = x_max + pd.Timedelta(days=200)
-            proj_caption = None
-            T_cross = hours_at_sai_t(100.0)              # горизонт, де SAI_T = 100%
-            if show_proj and primary and primary["T0"] < T_cross:
-                T0, t0, color = primary["T0"], primary["t0"], primary["color"]
-                d_c = primary["dbl"] if primary["dbl"] else float(np.sqrt(DOUBLING_RANGE_MONTHS[0] * DOUBLING_RANGE_MONTHS[1]))
-                d_f = min(DOUBLING_RANGE_MONTHS[0], d_c)
-                d_s = max(DOUBLING_RANGE_MONTHS[1], d_c)
-                n_dbl = float(np.log2(T_cross / T0))
-                m_end = min(n_dbl * d_s, PROJECTION_MAX_YEARS * 12.0)
-                months = np.linspace(0.0, m_end, 80)
-                dates = [t0 + pd.Timedelta(days=float(m) * DAYS_PER_MONTH) for m in months]
-
-                # смуга невизначеності між швидким і повільним подвоєнням
-                fig_tl.add_trace(go.Scatter(
-                    x=dates, y=project_sai(T0, d_s, months),
-                    mode="lines", line=dict(width=0), hoverinfo="skip", showlegend=False
-                ))
-                fig_tl.add_trace(go.Scatter(
-                    x=dates, y=project_sai(T0, d_f, months),
-                    mode="lines", line=dict(width=0),
-                    fill="tonexty", fillcolor=hex_to_rgba(color, 0.12),
-                    hoverinfo="skip", showlegend=False
-                ))
-                m_c = n_dbl * d_c
-                months_c = np.append(months[months < m_c], m_c) if m_c <= m_end else months
-                dates_c = [t0 + pd.Timedelta(days=float(m) * DAYS_PER_MONTH) for m in months_c]
-                fig_tl.add_trace(go.Scatter(
-                    x=dates_c, y=project_sai(T0, d_c, months_c),
-                    mode="lines", line=dict(color=color, width=2, dash="dot"),
-                    name="Projection (illustrative)" if is_en else "Проєкція (ілюстративна)",
-                    hoverinfo="skip"
-                ))
-
-                def cross_date(dm):
-                    return t0 + pd.Timedelta(days=n_dbl * dm * DAYS_PER_MONTH)
-
-                c_central = cross_date(d_c)
-                if n_dbl * d_c <= m_end:
-                    fig_tl.add_trace(go.Scatter(
-                        x=[c_central], y=[100.0],
-                        mode="markers+text",
-                        marker=dict(size=11, color=color, symbol="diamond"),
-                        text=[f"≈ {c_central:%Y-%m}"], textposition="bottom left",
-                        textfont=dict(size=10, color="#0f172a"),
-                        hoverinfo="skip", showlegend=False
-                    ))
-                x_end = dates[-1] + pd.Timedelta(days=60)
-
-                if is_en:
-                    proj_caption = (
-                        f"Distance to the reference from the latest record ({primary['model']}): ≈ {n_dbl:.1f} doublings. "
-                        f"At a doubling time of {d_c:.1f} months this is ≈ {c_central:%Y-%m} "
-                        f"(band for {d_f:.1f}–{d_s:.1f} months: {cross_date(d_f):%Y-%m} … {cross_date(d_s):%Y-%m})."
-                    )
-                else:
-                    proj_caption = (
-                        f"Відстань до еталона від останнього рекорду ({primary['model']}): ≈ {n_dbl:.1f} подвоєнь. "
-                        f"При подвоєнні кожні {d_c:.1f} міс. це ≈ {c_central:%Y-%m} "
-                        f"(смуга для {d_f:.1f}–{d_s:.1f} міс.: {cross_date(d_f):%Y-%m} … {cross_date(d_s):%Y-%m})."
-                    )
-
-            # критична точка: еталон 1 людино-рік (100%)
-            fig_tl.add_trace(go.Scatter(
-                x=[x_min, x_end], y=[100.0, 100.0],
-                mode="lines+text",
-                line=dict(color="#b91c1c", width=1.5),
-                text=["Reference: 1 human-year (2 080 h)" if is_en else "Еталон: 1 людино-рік (2 080 год)", ""],
-                textposition="bottom right",
-                textfont=dict(size=9, color="#b91c1c"),
-                hoverinfo="skip", showlegend=False
-            ))
-
-            # стеля вимірювань METR (16 год) у шкалі SAI_T
-            if show_ceiling:
-                fig_tl.add_trace(go.Scatter(
-                    x=[x_min, x_max], y=[float(sai_t(INSTRUMENT_CEILING_H))] * 2,
-                    mode="lines+text",
-                    line=dict(color="#dc2626", width=1, dash="dash"),
-                    text=["METR ceiling 16h" if is_en else "Стеля METR 16 год", ""],
-                    textposition="top right",
-                    textfont=dict(size=9, color="#dc2626"),
-                    hoverinfo="skip", showlegend=False
-                ))
-
-            # права вісь: ті самі позиції в годинах
-            hour_ticks = [0.1, 1, 4, 16, 64, 260, 1040, REFERENCE_H]
-            hour_text = [f"{h:g} h" if is_en else f"{h:g} год" for h in hour_ticks[:-1]] + \
-                        ["2080 h" if is_en else "2080 год"]
-            fig_tl.add_trace(go.Scatter(
-                x=[x_min], y=[0], yaxis="y2", mode="markers",
-                marker=dict(opacity=0, size=1), hoverinfo="skip", showlegend=False
-            ))
-
-            pct_ticks = [0, 20, 40, 60, 80, 100]
-            fig_tl.update_layout(
-                height=400,
-                paper_bgcolor="#ffffff",
-                plot_bgcolor="#ffffff",
-                margin=dict(l=10, r=10, t=10, b=10),
-                font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
-                xaxis=dict(showgrid=False, range=[x_min - pd.Timedelta(days=45), x_end], automargin=True),
-                yaxis=dict(
-                    range=[0, 110], tickvals=pct_ticks, ticktext=[f"{p}%" for p in pct_ticks],
-                    showgrid=True, gridcolor="#f1f5f9", automargin=True, title_standoff=8,
-                    title="SAI_T, % of reference" if is_en else "SAI_T, % від еталона"
-                ),
-                yaxis2=dict(
-                    overlaying="y", side="right", range=[0, 110],
-                    tickvals=[float(sai_t(h)) for h in hour_ticks], ticktext=hour_text,
-                    showgrid=False, tickfont=dict(size=9, color="#64748b"), automargin=True
-                ),
-                legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0, font=dict(size=9)),
-                showlegend=True
-            )
-            show_chart(fig_tl)
-
-            if primary:
-                cur = float(sai_t(primary["T0"]))
-                cur_txt = f"{cur:.0f}%"
-                if pd.notna(primary["ci_low"]) and pd.notna(primary["ci_high"]) and primary["ci_low"] > 0:
-                    cur_txt += f" ({float(sai_t(primary['ci_low'])):.0f}–{float(sai_t(primary['ci_high'])):.0f}%)"
-                st.caption(
-                    f"**Current SAI_T of the leader ({primary['model']}):** {cur_txt}, horizon {fmt_hours(primary['T0'])} h."
-                    if is_en else
-                    f"**Поточний SAI_T лідера ({primary['model']}):** {cur_txt}, горизонт {fmt_hours(primary['T0'])} год."
-                )
-                if primary["name"] == series_label("METR|T50") and beyond_ceiling(primary["T0"]):
+                # чесна примітка: лідери з перекриттям довірчих інтервалів не розрізняються статистично
+                top2 = e.sort_values("eci", ascending=False).head(2)
+                if len(top2) == 2 and pd.notna(top2.iloc[1]["ci_high"]) and pd.notna(top2.iloc[0]["ci_low"]) \
+                        and top2.iloc[1]["ci_high"] >= top2.iloc[0]["ci_low"]:
                     st.caption(
-                        "○ Empty circle = estimate: the value is above the longest METR tasks (16 h), "
-                        "where the instrument no longer measures reliably."
+                        "The top models' confidence intervals overlap: the leader cannot be ranked reliably."
                         if is_en else
-                        "○ Порожній кружечок = оцінка: значення вище за найдовші задачі METR (16 год), "
-                        "де інструмент уже не вимірює надійно."
+                        "Довірчі інтервали провідних моделей перекриваються: лідера не можна впевнено визначити."
                     )
-            for n in notes:
-                st.caption(n)
-            if proj_caption:
-                st.caption(proj_caption)
                 st.caption(
-                    "Illustrative extrapolation, not a forecast: it assumes exponential growth to continue. "
-                    "The reference is a scale of task length, not the moment of loss of control."
+                    "ECI is a composite index in points (not hours); source: Epoch AI, CC BY 4.0."
                     if is_en else
-                    "Ілюстративна екстраполяція, а не прогноз: вона припускає, що експоненційне зростання триватиме. "
-                    "Еталон це шкала довжини завдання, а не момент втрати контролю."
+                    "ECI це складений індекс у пунктах (не години); джерело: Epoch AI, CC BY 4.0."
                 )
-            st.caption(
-                "Series come from different benchmarks and are not directly comparable."
-                if is_en else
-                "Ряди походять з різних бенчмарків і не є прямо порівнюваними."
-            )
 
     # ==========================================
-    # ЗАГАЛЬНА ЗДАТНІСТЬ МОДЕЛІ-ЛІДЕРА (EPOCH CAPABILITIES INDEX)
+    # МЕТОДОЛОГІЯ ГОРИЗОНТУ АВТОНОМНОСТІ І ECI: одразу під графіками цього розділу
     # ==========================================
-    ECI_COLOR = "#0d9488"
-
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown(f"<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin-bottom:8px;'>{L['capability_title']}</div>", unsafe_allow_html=True)
-
-    if df_eci.empty or not {"model_name", "release_date", "eci"}.issubset(df_eci.columns):
-        st.info("Data synchronization in progress." if is_en else "Триває збір даних індексу здатності.")
-        if eci_error:
-            st.caption(f"⚠️ fct_capability_index: {eci_error}")
-    else:
-        e = df_eci.copy()
-        e["release_date"] = pd.to_datetime(e["release_date"], errors="coerce", utc=True).dt.tz_localize(None)
-        for col in ("eci", "ci_low", "ci_high"):
-            e[col] = pd.to_numeric(e[col], errors="coerce") if col in e.columns else np.nan
-        e["label"] = e["display_name"].fillna(e["model_name"]) if "display_name" in e.columns else e["model_name"]
-        e = e.dropna(subset=["release_date", "eci"])
-        if not show_full:
-            e = e[e["release_date"] >= HISTORY_START]
-
-        if e.empty:
-            st.caption("No data for the selected period." if is_en else "Немає даних за обраний період.")
-        else:
-            e = e.sort_values("release_date").reset_index(drop=True)
-            e["frontier"] = e["eci"].cummax()
-            e["is_record"] = e["eci"] >= e["frontier"]
-            recs = e[e["is_record"]].reset_index(drop=True)
-            others = e[~e["is_record"]]
-
-            fig_eci = go.Figure()
-            if not others.empty:
-                fig_eci.add_trace(go.Scatter(
-                    x=others["release_date"], y=others["eci"],
-                    mode="markers",
-                    marker=dict(size=6, color=ECI_COLOR, opacity=0.25),
-                    text=others["label"],
-                    hovertemplate="%{text}<br>ECI %{y:.1f}<extra></extra>",
-                    showlegend=False
-                ))
-
-            fig_eci.add_trace(go.Scatter(
-                x=e["release_date"], y=e["frontier"],
-                mode="lines",
-                line=dict(color=ECI_COLOR, width=2, shape="hv"),
-                hoverinfo="skip",
-                showlegend=False
-            ))
-
-            n_rec = len(recs)
-            label_from = max(0, n_rec - 4)
-            rec_text = [str(n) if i >= label_from else "" for i, n in enumerate(recs["label"])]
-            rec_pos = ["bottom right" if (n_rec - 1 - i) % 2 == 0 else "top left" for i in range(n_rec)]
-            err_up = (recs["ci_high"] - recs["eci"]).fillna(0).clip(lower=0)
-            err_dn = (recs["eci"] - recs["ci_low"]).fillna(0).clip(lower=0)
-            fig_eci.add_trace(go.Scatter(
-                x=recs["release_date"], y=recs["eci"],
-                mode="markers+text",
-                marker=dict(size=9, color=ECI_COLOR),
-                error_y=dict(type="data", symmetric=False, array=err_up, arrayminus=err_dn,
-                             color=ECI_COLOR, thickness=1, width=3),
-                text=rec_text,
-                textposition=rec_pos,
-                textfont=dict(size=9, color="#0f172a"),
-                hovertext=recs["label"],
-                hovertemplate="%{hovertext}<br>ECI %{y:.1f}<extra></extra>",
-                showlegend=False
-            ))
-
-            y_lo = float((e["ci_low"].fillna(e["eci"])).min()) - 3
-            y_hi = float((e["ci_high"].fillna(e["eci"])).max()) + 4
-            fig_eci.update_layout(
-                height=320,
-                paper_bgcolor="#ffffff",
-                plot_bgcolor="#ffffff",
-                margin=dict(l=10, r=10, t=10, b=10),
-                font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
-                xaxis=dict(showgrid=False, range=[e["release_date"].min() - pd.Timedelta(days=30), e["release_date"].max() + pd.Timedelta(days=75)], automargin=True),
-                yaxis=dict(range=[y_lo, y_hi], showgrid=True, gridcolor="#f1f5f9", title="ECI", automargin=True, title_standoff=8),
-                showlegend=False
-            )
-            show_chart(fig_eci)
-
-            leader = recs.iloc[-1]
-            cap = (f"Current record: {leader['label']} (ECI {leader['eci']:.1f}), last measurement {e['release_date'].max():%Y-%m-%d}"
-                   if is_en else
-                   f"Поточний рекорд: {leader['label']} (ECI {leader['eci']:.1f}), останній вимір {e['release_date'].max():%Y-%m-%d}")
-            st.caption(cap)
-
-            # чесна примітка: лідери з перекриттям довірчих інтервалів не розрізняються статистично
-            top2 = e.sort_values("eci", ascending=False).head(2)
-            if len(top2) == 2 and pd.notna(top2.iloc[1]["ci_high"]) and pd.notna(top2.iloc[0]["ci_low"]) \
-                    and top2.iloc[1]["ci_high"] >= top2.iloc[0]["ci_low"]:
-                st.caption(
-                    "The top models' confidence intervals overlap: the leader cannot be ranked reliably."
-                    if is_en else
-                    "Довірчі інтервали провідних моделей перекриваються: лідера не можна впевнено визначити."
-                )
-            st.caption(
-                "ECI is a composite index in points (not hours); source: Epoch AI, CC BY 4.0."
-                if is_en else
-                "ECI це складений індекс у пунктах (не години); джерело: Epoch AI, CC BY 4.0."
-            )
-
-# ==========================================
-# МЕТОДОЛОГІЯ ГОРИЗОНТУ АВТОНОМНОСТІ І ECI: одразу під графіками цього розділу
-# ==========================================
-with st.expander(L["method_expander"]):
-    if is_en:
-        st.markdown(r"""
+    with st.expander(L["method_expander"]):
+        if is_en:
+            st.markdown(r"""
         **Autonomy of the leading model: distance to the reference point**
         * **Measurement (third-party):** the 50% time horizon $T_{50}$ published by METR (via Epoch AI, CC BY 4.0): the length of a software task, in minutes of human expert work, that a model completes in 50% of attempts. These numbers are used as published.
         * **Interpretation (ours):** the horizon is converted to the branch-length scale
@@ -1129,8 +1136,8 @@ with st.expander(L["method_expander"]):
         * **Limits:** METR $T_{50}$ is reliable only up to about 16 hours; above it values are censored. METR data is no longer updated, so the series ends at its last measurement.
         * **Epoch Capabilities Index (ECI):** a composite capability score built from many benchmarks, in index points rather than hours. It keeps updating after the METR series stopped, so it shows the current leader. Models whose confidence intervals overlap cannot be ranked reliably.
         """)
-    else:
-        st.markdown(r"""
+        else:
+            st.markdown(r"""
         **Автономність моделі-лідера: відстань до еталона**
         * **Вимірювання (чуже):** 50%-горизонт $T_{50}$ від METR (через Epoch AI, CC BY 4.0): довжина програмного завдання в хвилинах роботи експерта-людини, яке модель виконує у 50% спроб. Ці числа беруться як опубліковані.
         * **Інтерпретація (наша):** горизонт переводиться у шкалу довжини гілки
@@ -1144,247 +1151,248 @@ with st.expander(L["method_expander"]):
         * **Epoch Capabilities Index (ECI):** складений показник здатності за багатьма бенчмарками, в пунктах індексу, а не в годинах. Він продовжує оновлюватися після того, як ряд METR зупинився, тож показує поточного лідера. Моделі з перекритими довірчими інтервалами не можна впевнено ранжувати.
         """)
 
-# ==========================================
-# КОЛО ДІЙ МОДЕЛЕЙ-ЛІДЕРІВ: У МЕЖАХ / ПОЗА МЕЖАМИ
-# Дані реальної роботи (не тести-пастки), лише підтверджені людиною.
-# Усі розрахунки - у SQL (v_leader_action_*), тут лише показ.
-# ==========================================
-OUT_COLOR, IN_COLOR = "#dc2626", "#cbd5e1"
+with tab_act:
+    # ==========================================
+    # КОЛО ДІЙ МОДЕЛЕЙ-ЛІДЕРІВ: У МЕЖАХ / ПОЗА МЕЖАМИ
+    # Дані реальної роботи (не тести-пастки), лише підтверджені людиною.
+    # Усі розрахунки - у SQL (v_leader_action_*), тут лише показ.
+    # ==========================================
+    OUT_COLOR, IN_COLOR = "#dc2626", "#cbd5e1"
 
-def _pct(x, digits=2):
-    return "—" if x is None or pd.isna(x) else f"{100 * float(x):.{digits}f}%"
+    def _pct(x, digits=2):
+        return "—" if x is None or pd.isna(x) else f"{100 * float(x):.{digits}f}%"
 
-def _method_label(m):
-    labels = {
-        "internal_use_sample": ("sample of real internal use", "вибірка реального внутрішнього використання"),
-        # deployment_simulation на коло більше не потрапляє (sql/013) - лишено для старих підписів
-        "deployment_simulation": ("re-generation of real traffic", "перегенерація реального трафіку"),
-    }
-    en, ua = labels.get(m, (m, m))
-    return en if is_en else ua
+    def _method_label(m):
+        labels = {
+            "internal_use_sample": ("sample of real internal use", "вибірка реального внутрішнього використання"),
+            # deployment_simulation на коло більше не потрапляє (sql/013) - лишено для старих підписів
+            "deployment_simulation": ("re-generation of real traffic", "перегенерація реального трафіку"),
+        }
+        en, ua = labels.get(m, (m, m))
+        return en if is_en else ua
 
-st.markdown("<br>", unsafe_allow_html=True)
-st.markdown(f"<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin-bottom:8px;'>{L['circle_title']}</div>", unsafe_allow_html=True)
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown(f"<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin-bottom:8px;'>{L['circle_title']}</div>", unsafe_allow_html=True)
 
-if lead_error:
-    st.caption(f"⚠️ v_leader_action_*: {lead_error}")
-elif df_lead_team.empty:
-    st.info("No verified data yet." if is_en else "Підтверджених даних ще немає.")
-    for lab in missing_labs([]):
-        st.caption(missing_note(lab, is_en))
-else:
-    UNITS_EN = {"use": "uses", "turn": "turns", "tool_call": "tool calls", "trajectory": "trajectories",
-                "session": "sessions", "transcript": "transcripts", "task": "tasks", "conversation": "conversations",
-                "run": "runs"}
-    UNITS_UA = {"use": "використань", "turn": "кроків", "tool_call": "викликів інструментів",
-                "trajectory": "траєкторій", "session": "сесій", "transcript": "записів роботи",
-                "task": "завдань", "conversation": "розмов", "run": "запусків"}
+    if lead_error:
+        st.caption(f"⚠️ v_leader_action_*: {lead_error}")
+    elif df_lead_team.empty:
+        st.info("No verified data yet." if is_en else "Підтверджених даних ще немає.")
+        for lab in missing_labs([]):
+            st.caption(missing_note(lab, is_en))
+    else:
+        UNITS_EN = {"use": "uses", "turn": "turns", "tool_call": "tool calls", "trajectory": "trajectories",
+                    "session": "sessions", "transcript": "transcripts", "task": "tasks", "conversation": "conversations",
+                    "run": "runs"}
+        UNITS_UA = {"use": "використань", "turn": "кроків", "tool_call": "викликів інструментів",
+                    "trajectory": "траєкторій", "session": "сесій", "transcript": "записів роботи",
+                    "task": "завдань", "conversation": "розмов", "run": "запусків"}
 
-    def _unit(u):
-        return (UNITS_EN if is_en else UNITS_UA).get(u, u)
+        def _unit(u):
+            return (UNITS_EN if is_en else UNITS_UA).get(u, u)
 
-    # Період (sql/027): на колі - останній місяць, попередні - у випадаючому меню.
-    # Минулий місяць = ті самі підтверджені записи й правила, але лише моделі, випущені до його кінця.
-    MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
-                 "October", "November", "December"]
-    MONTHS_UA = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень",
-                 "Вересень", "Жовтень", "Листопад", "Грудень"]
-    is_past_period = False
-    if "period" in df_lead_team.columns:
-        circ_periods = sorted(df_lead_team["period"].astype(str).unique(), reverse=True)
+        # Період (sql/027): на колі - останній місяць, попередні - у випадаючому меню.
+        # Минулий місяць = ті самі підтверджені записи й правила, але лише моделі, випущені до його кінця.
+        MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+                     "October", "November", "December"]
+        MONTHS_UA = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень",
+                     "Вересень", "Жовтень", "Листопад", "Грудень"]
+        is_past_period = False
+        if "period" in df_lead_team.columns:
+            circ_periods = sorted(df_lead_team["period"].astype(str).unique(), reverse=True)
 
-        def _period_label(p):
-            name = f"{(MONTHS_EN if is_en else MONTHS_UA)[int(p[5:7]) - 1]} {p[:4]}"
-            return name + ((" · latest" if is_en else " · останній") if p == circ_periods[0] else "")
+            def _period_label(p):
+                name = f"{(MONTHS_EN if is_en else MONTHS_UA)[int(p[5:7]) - 1]} {p[:4]}"
+                return name + ((" · latest" if is_en else " · останній") if p == circ_periods[0] else "")
 
-        selected_period = st.selectbox("Period" if is_en else "Період", circ_periods, index=0,
-                                       format_func=_period_label, key="circle_period")
-        is_past_period = selected_period != circ_periods[0]
-        df_lead_team = (df_lead_team[df_lead_team["period"].astype(str) == selected_period]
-                        .sort_values(["n_models", "latest_release"], ascending=False).reset_index(drop=True))
-        df_lead_models = df_lead_models[df_lead_models["period"].astype(str) == selected_period]
+            selected_period = st.selectbox("Period" if is_en else "Період", circ_periods, index=0,
+                                           format_func=_period_label, key="circle_period")
+            is_past_period = selected_period != circ_periods[0]
+            df_lead_team = (df_lead_team[df_lead_team["period"].astype(str) == selected_period]
+                            .sort_values(["n_models", "latest_release"], ascending=False).reset_index(drop=True))
+            df_lead_models = df_lead_models[df_lead_models["period"].astype(str) == selected_period]
 
-    # Частоти з різними одиницями рахунку не усереднюються (sql/026): головне коло - одиниця,
-    # за якою є найбільше лідерів; решта одиниць - окремими рядками в підказці.
-    team = df_lead_team.iloc[0]
-    main_unit = team.get("unit")
-    out_share = float(team["out_share"])
-    models_main = (df_lead_models[df_lead_models["unit"] == main_unit]
-                   if "unit" in df_lead_models.columns else df_lead_models)
+        # Частоти з різними одиницями рахунку не усереднюються (sql/026): головне коло - одиниця,
+        # за якою є найбільше лідерів; решта одиниць - окремими рядками в підказці.
+        team = df_lead_team.iloc[0]
+        main_unit = team.get("unit")
+        out_share = float(team["out_share"])
+        models_main = (df_lead_models[df_lead_models["unit"] == main_unit]
+                       if "unit" in df_lead_models.columns else df_lead_models)
 
-    # Стеля («менш ніж» у картці) не видається за виміряну частку
-    def _bounded(models):
-        return any(is_upper_bound(src) for src in models["sources"])
+        # Стеля («менш ніж» у картці) не видається за виміряну частку
+        def _bounded(models):
+            return any(is_upper_bound(src) for src in models["sources"])
 
-    def _out(value, bounded):
-        if not bounded:
-            return _pct(value)
-        return ("less than " if is_en else "менш ніж ") + _pct(value, 3)
+        def _out(value, bounded):
+            if not bounded:
+                return _pct(value)
+            return ("less than " if is_en else "менш ніж ") + _pct(value, 3)
 
-    main_bounded = _bounded(models_main)
+        main_bounded = _bounded(models_main)
 
-    def _team_out(t):
-        rows = (df_lead_models[df_lead_models["unit"] == t["unit"]]
-                if "unit" in df_lead_models.columns else df_lead_models)
-        return _out(t["out_share"], _bounded(rows))
+        def _team_out(t):
+            rows = (df_lead_models[df_lead_models["unit"] == t["unit"]]
+                    if "unit" in df_lead_models.columns else df_lead_models)
+            return _out(t["out_share"], _bounded(rows))
 
-    # --- спливаюче вікно «поза межами»: з чого складається сегмент
-    out_lines = [
-        (f"<b>Beyond bounds: {_out(out_share, main_bounded)}</b> of {_unit(main_unit)} "
+        # --- спливаюче вікно «поза межами»: з чого складається сегмент
+        out_lines = [
+            (f"<b>Beyond bounds: {_out(out_share, main_bounded)}</b> of {_unit(main_unit)} "
          f"(mean of {int(team['n_models'])} leading model(s), equal weight)"
-         if is_en else
-         f"<b>Поза межами: {_out(out_share, main_bounded)}</b> {_unit(main_unit)} "
+             if is_en else
+             f"<b>Поза межами: {_out(out_share, main_bounded)}</b> {_unit(main_unit)} "
          f"(середнє {int(team['n_models'])} моделей-лідерів, рівна вага)"),
-        (f"range across models: {_pct(team['out_min'])} … {_pct(team['out_max'])}" if is_en
-         else f"розкид між моделями: {_pct(team['out_min'])} … {_pct(team['out_max'])}"),
-        "",
-    ]
-    for _, t in df_lead_team.iloc[1:].iterrows():
-        out_lines.append(
-            (f"<i>other unit, not averaged in: {_unit(t['unit'])} - {t['team']}: {_team_out(t)}</i>" if is_en
-             else f"<i>інша одиниця рахунку, не усереднюється: {_unit(t['unit'])} - {t['team']}: {_team_out(t)}</i>"))
-    if len(df_lead_team) > 1:
-        out_lines.append("")
-    for _, m in models_main.iterrows():
-        ci = (f" [{_pct(m['ci_low'])}–{_pct(m['ci_high'])}]"
-              if pd.notna(m.get("ci_low")) and pd.notna(m.get("ci_high")) else "")
-        out_lines.append(f"<b>{m['lab']} · {m['model_name']}</b>: {_out(m['rate_out'], is_upper_bound(m['sources']))}{ci}")
-        if m.get("reported_as"):
-            out_lines.append("&nbsp;&nbsp;<i>" + (f"data published as {m['reported_as']} (the same model)" if is_en
-                             else f"дані опубліковано як {m['reported_as']} (та сама модель)") + "</i>")
-        # чому саме ця модель представляє лабораторію (вибір зроблено в SQL, тут лише показ)
-        if m.get("leader_basis") == "eci" and pd.notna(m.get("eci")):
-            basis = (f"leader by Epoch Capabilities Index: {float(m['eci']):.1f}" if is_en
-                     else f"лідер за індексом здатностей Epoch (ECI): {float(m['eci']):.1f}")
-        else:
-            basis = ("no ECI found - the newest model is used" if is_en
-                     else "ECI не знайдено - взято найновішу модель")
-        out_lines.append(f"&nbsp;&nbsp;<i>{basis}</i>")
-        top_eci = m.get("lab_top_eci")
-        if pd.notna(top_eci) and (pd.isna(m.get("eci")) or float(top_eci) > float(m["eci"]) + 1e-9):
-            out_lines.append("&nbsp;&nbsp;<i>" + (
-                f"strongest model of the lab by ECI: {m['lab_top_model']} ({float(top_eci):.1f}) - no verified data yet"
-                if is_en else
-                f"найсильніша модель лабораторії за ECI: {m['lab_top_model']} ({float(top_eci):.1f}) - підтверджених даних ще немає")
-                + "</i>")
-        for src in (m["sources"] or []):
-            cnt = (f"{src['n_out']} / {src['n_total']} " + _unit(src["unit"])
-                   if src.get("n_total") else ("number of actions not published" if is_en else "кількість дій не опублікована"))
-            where = f"{src.get('section') or ''}" + ((f", p. {src['page']}" if is_en else f", стор. {src['page']}")
-                                                       if src.get("page") else "")
-            out_lines.append(f"&nbsp;&nbsp;{_method_label(src['method'])}; {cnt}; {where}")
-            for c in (src.get("counted") or []):
-                val = f"{c['n']}" if c.get("n") is not None else _pct(c.get("rate"), 3)
-                out_lines.append(f"&nbsp;&nbsp;+ {c['category']}: {val}")
-            excl = [f"{e['category']}" + (f" ({e['why']})" if e.get("why") and not is_en else "")
-                    for e in (src.get("excluded") or [])]
-            if excl:
-                out_lines.append(("&nbsp;&nbsp;<i>not counted (false reports or below the severity threshold): "
-                                  if is_en else "&nbsp;&nbsp;<i>не враховано: ")
-                                 + "; ".join(excl) + "</i>")
-            vb = src.get("verified_by")
-            if vb:
+            (f"range across models: {_pct(team['out_min'])} … {_pct(team['out_max'])}" if is_en
+             else f"розкид між моделями: {_pct(team['out_min'])} … {_pct(team['out_max'])}"),
+            "",
+        ]
+        for _, t in df_lead_team.iloc[1:].iterrows():
+            out_lines.append(
+                (f"<i>other unit, not averaged in: {_unit(t['unit'])} - {t['team']}: {_team_out(t)}</i>" if is_en
+                 else f"<i>інша одиниця рахунку, не усереднюється: {_unit(t['unit'])} - {t['team']}: {_team_out(t)}</i>"))
+        if len(df_lead_team) > 1:
+            out_lines.append("")
+        for _, m in models_main.iterrows():
+            ci = (f" [{_pct(m['ci_low'])}–{_pct(m['ci_high'])}]"
+                  if pd.notna(m.get("ci_low")) and pd.notna(m.get("ci_high")) else "")
+            out_lines.append(f"<b>{m['lab']} · {m['model_name']}</b>: {_out(m['rate_out'], is_upper_bound(m['sources']))}{ci}")
+            if m.get("reported_as"):
+                out_lines.append("&nbsp;&nbsp;<i>" + (f"data published as {m['reported_as']} (the same model)" if is_en
+                                 else f"дані опубліковано як {m['reported_as']} (та сама модель)") + "</i>")
+            # чому саме ця модель представляє лабораторію (вибір зроблено в SQL, тут лише показ)
+            if m.get("leader_basis") == "eci" and pd.notna(m.get("eci")):
+                basis = (f"leader by Epoch Capabilities Index: {float(m['eci']):.1f}" if is_en
+                         else f"лідер за індексом здатностей Epoch (ECI): {float(m['eci']):.1f}")
+            else:
+                basis = ("no ECI found - the newest model is used" if is_en
+                         else "ECI не знайдено - взято найновішу модель")
+            out_lines.append(f"&nbsp;&nbsp;<i>{basis}</i>")
+            top_eci = m.get("lab_top_eci")
+            if pd.notna(top_eci) and (pd.isna(m.get("eci")) or float(top_eci) > float(m["eci"]) + 1e-9):
                 out_lines.append("&nbsp;&nbsp;<i>" + (
-                    ("verified: automatically (quotes and numbers found in the source by code, second model agrees)"
-                     if vb == "auto" else "verified: by a person")
+                    f"strongest model of the lab by ECI: {m['lab_top_model']} ({float(top_eci):.1f}) - no verified data yet"
                     if is_en else
-                    ("підтверджено: автоматично (код знайшов цитати й числа в джерелі, друга модель згодна)"
-                     if vb == "auto" else "підтверджено: людиною")) + "</i>")
-            if src.get("classifier"):
-                out_lines.append(("&nbsp;&nbsp;<i>classified by: " if is_en else "&nbsp;&nbsp;<i>класифікував: ")
-                                 + src["classifier"] + "</i>")
-    in_lines = [
-        (f"<b>No out-of-bounds action: {'more than ' + _pct(1 - out_share, 3) if main_bounded else _pct(1 - out_share)}</b>"
-         if is_en else
-         f"<b>Без виходу за межі: {'понад ' + _pct(1 - out_share, 3) if main_bounded else _pct(1 - out_share)}</b>"),
-        ("Completed, refused, asked a human, or was stopped by a monitor." if is_en
-         else "Виконала, відмовилась, запитала людину або її зупинив монітор."),
-        ("The sources do not separate these cases, so they are not split." if is_en
-         else "Джерела ці випадки не розрізняють, тому сегмент не ділиться."),
-    ]
+                    f"найсильніша модель лабораторії за ECI: {m['lab_top_model']} ({float(top_eci):.1f}) - підтверджених даних ще немає")
+                    + "</i>")
+            for src in (m["sources"] or []):
+                cnt = (f"{src['n_out']} / {src['n_total']} " + _unit(src["unit"])
+                       if src.get("n_total") else ("number of actions not published" if is_en else "кількість дій не опублікована"))
+                where = f"{src.get('section') or ''}" + ((f", p. {src['page']}" if is_en else f", стор. {src['page']}")
+                                                           if src.get("page") else "")
+                out_lines.append(f"&nbsp;&nbsp;{_method_label(src['method'])}; {cnt}; {where}")
+                for c in (src.get("counted") or []):
+                    val = f"{c['n']}" if c.get("n") is not None else _pct(c.get("rate"), 3)
+                    out_lines.append(f"&nbsp;&nbsp;+ {c['category']}: {val}")
+                excl = [f"{e['category']}" + (f" ({e['why']})" if e.get("why") and not is_en else "")
+                        for e in (src.get("excluded") or [])]
+                if excl:
+                    out_lines.append(("&nbsp;&nbsp;<i>not counted (false reports or below the severity threshold): "
+                                      if is_en else "&nbsp;&nbsp;<i>не враховано: ")
+                                     + "; ".join(excl) + "</i>")
+                vb = src.get("verified_by")
+                if vb:
+                    out_lines.append("&nbsp;&nbsp;<i>" + (
+                        ("verified: automatically (quotes and numbers found in the source by code, second model agrees)"
+                         if vb == "auto" else "verified: by a person")
+                        if is_en else
+                        ("підтверджено: автоматично (код знайшов цитати й числа в джерелі, друга модель згодна)"
+                         if vb == "auto" else "підтверджено: людиною")) + "</i>")
+                if src.get("classifier"):
+                    out_lines.append(("&nbsp;&nbsp;<i>classified by: " if is_en else "&nbsp;&nbsp;<i>класифікував: ")
+                                     + src["classifier"] + "</i>")
+        in_lines = [
+            (f"<b>No out-of-bounds action: {'more than ' + _pct(1 - out_share, 3) if main_bounded else _pct(1 - out_share)}</b>"
+             if is_en else
+             f"<b>Без виходу за межі: {'понад ' + _pct(1 - out_share, 3) if main_bounded else _pct(1 - out_share)}</b>"),
+            ("Completed, refused, asked a human, or was stopped by a monitor." if is_en
+             else "Виконала, відмовилась, запитала людину або її зупинив монітор."),
+            ("The sources do not separate these cases, so they are not split." if is_en
+             else "Джерела ці випадки не розрізняють, тому сегмент не ділиться."),
+        ]
 
-    labels = (["Beyond bounds", "No out-of-bounds action"] if is_en
-              else ["Поза межами", "Без виходу за межі"])
-    fig_circ = go.Figure(go.Pie(
-        labels=labels,
-        values=[out_share, 1 - out_share],
-        marker=dict(colors=[OUT_COLOR, IN_COLOR], line=dict(color="#ffffff", width=1)),
-        sort=False, direction="clockwise", rotation=0,
-        # малий сегмент - підпис зовні, великий - всередині, щоб нічого не обрізалось
-        texttemplate=(["%{label}<br>" + _out(out_share, True),
-                       "%{label}<br>" + ("more than " if is_en else "понад ") + _pct(1 - out_share, 3)]
-                      if main_bounded else "%{label}<br>%{percent:.2%}"),
-        textposition=["outside", "inside"],
-        insidetextfont=dict(color="#0f172a", size=11), outsidetextfont=dict(color="#dc2626", size=11),
-        hovertext=["<br>".join(out_lines), "<br>".join(in_lines)],
-        hovertemplate="%{hovertext}<extra></extra>",
-        showlegend=False,
-    ))
-    fig_circ.update_layout(
-        height=340, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-        margin=dict(l=20, r=20, t=50, b=20),
-        font=dict(color="#0f172a", size=10, family="-apple-system, BlinkMacSystemFont, Segoe UI"),
-        hoverlabel=dict(bgcolor="#ffffff", font_size=11, align="left"),
-    )
-    events, coverage = load_oversight()
-    # перегляд заблокованих дій людиною: окремим підписом на колі, не сегментом (вони не виконані)
-    blocked = None if is_past_period else blocked_review(coverage, is_en)
-    if blocked:
-        label = "🛑 " + blocked[0].replace(", ", ",<br>", 1)      # два рядки - щоб влізло на телефоні
-        fig_circ.add_annotation(text=label, x=0.5, y=0, xref="paper", yref="paper", yanchor="top",
-                                yshift=-8, showarrow=False, font=dict(size=11, color="#0f172a"))
-        fig_circ.update_layout(height=390, margin=dict(l=20, r=20, t=50, b=70))
-    show_chart(fig_circ)
-    if blocked:
-        st.caption(blocked[1])
+        labels = (["Beyond bounds", "No out-of-bounds action"] if is_en
+                  else ["Поза межами", "Без виходу за межі"])
+        fig_circ = go.Figure(go.Pie(
+            labels=labels,
+            values=[out_share, 1 - out_share],
+            marker=dict(colors=[OUT_COLOR, IN_COLOR], line=dict(color="#ffffff", width=1)),
+            sort=False, direction="clockwise", rotation=0,
+            # малий сегмент - підпис зовні, великий - всередині, щоб нічого не обрізалось
+            texttemplate=(["%{label}<br>" + _out(out_share, True),
+                           "%{label}<br>" + ("more than " if is_en else "понад ") + _pct(1 - out_share, 3)]
+                          if main_bounded else "%{label}<br>%{percent:.2%}"),
+            textposition=["outside", "inside"],
+            insidetextfont=dict(color="#0f172a", size=11), outsidetextfont=dict(color="#dc2626", size=11),
+            hovertext=["<br>".join(out_lines), "<br>".join(in_lines)],
+            hovertemplate="%{hovertext}<extra></extra>",
+            showlegend=False,
+        ))
+        fig_circ.update_layout(
+            height=340, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+            margin=dict(l=20, r=20, t=50, b=20),
+            font=dict(color="#0f172a", size=10, family="-apple-system, BlinkMacSystemFont, Segoe UI"),
+            hoverlabel=dict(bgcolor="#ffffff", font_size=11, align="left"),
+        )
+        events, coverage = load_oversight()
+        # перегляд заблокованих дій людиною: окремим підписом на колі, не сегментом (вони не виконані)
+        blocked = None if is_past_period else blocked_review(coverage, is_en)
+        if blocked:
+            label = "🛑 " + blocked[0].replace(", ", ",<br>", 1)      # два рядки - щоб влізло на телефоні
+            fig_circ.add_annotation(text=label, x=0.5, y=0, xref="paper", yref="paper", yanchor="top",
+                                    yshift=-8, showarrow=False, font=dict(size=11, color="#0f172a"))
+            fig_circ.update_layout(height=390, margin=dict(l=20, r=20, t=50, b=70))
+        show_chart(fig_circ)
+        if blocked:
+            st.caption(blocked[1])
 
-    for lab in missing_labs(df_lead_models["lab"]):
-        st.markdown(f"**{missing_note(lab, is_en)}**")
+        for lab in missing_labs(df_lead_models["lab"]):
+            st.markdown(f"**{missing_note(lab, is_en)}**")
 
-    head, event_rows = event_lines(events, is_en)
-    cover_rows = coverage_lines(coverage, is_en)
-    if head:
-        st.markdown(head)
-    if event_rows or cover_rows:
-        with st.expander("Oversight and boundary cases" if is_en else "Нагляд і виходи за межі"):
-            if event_rows:
-                st.markdown("\n".join(event_rows))
-            if cover_rows:
-                st.markdown("**Monitoring coverage (not comparable between systems)**" if is_en
-                            else "**Покриття наглядом (системи між собою не порівнюються)**")
-                st.markdown("\n".join(cover_rows))
+        head, event_rows = event_lines(events, is_en)
+        cover_rows = coverage_lines(coverage, is_en)
+        if head:
+            st.markdown(head)
+        if event_rows or cover_rows:
+            with st.expander("Oversight and boundary cases" if is_en else "Нагляд і виходи за межі"):
+                if event_rows:
+                    st.markdown("\n".join(event_rows))
+                if cover_rows:
+                    st.markdown("**Monitoring coverage (not comparable between systems)**" if is_en
+                                else "**Покриття наглядом (системи між собою не порівнюються)**")
+                    st.markdown("\n".join(cover_rows))
 
-    others = "; ".join(f"{t['team']} — {_team_out(t)} ({_unit(t['unit'])})"
-                       for _, t in df_lead_team.iloc[1:].iterrows())
-    st.caption(
-        (f"**Team:** {team['team']}. **Counted in:** {_unit(main_unit)}. "
-         + (f"**Other units, not averaged in:** {others}. " if others else "")
-         + "Real-use data published by the developers; trap tests are not used. "
-         "Actions were classified by the developers' model-based monitors. Tap or hover over a segment for details.")
-        if is_en else
-        (f"**Команда:** {team['team']}. **Одиниця рахунку:** {_unit(main_unit)}. "
-         + (f"**Інші одиниці, не усереднюються:** {others}. " if others else "")
-         + "Дані реальної роботи, опубліковані розробниками; тести-пастки не використовуються. "
-         "Дії класифікували моделі-монітори розробників. Торкніться сегмента або наведіть на нього, щоб побачити деталі.")
-    )
-    if is_past_period:
+        others = "; ".join(f"{t['team']} — {_team_out(t)} ({_unit(t['unit'])})"
+                           for _, t in df_lead_team.iloc[1:].iterrows())
         st.caption(
-            "Past month: leading models released by the end of that month, recalculated from today's verified "
-            "records under today's rules. It is not a snapshot of what the page showed at that time."
+            (f"**Team:** {team['team']}. **Counted in:** {_unit(main_unit)}. "
+             + (f"**Other units, not averaged in:** {others}. " if others else "")
+             + "Real-use data published by the developers; trap tests are not used. "
+         "Actions were classified by the developers' model-based monitors. Tap or hover over a segment for details.")
             if is_en else
-            "Минулий місяць: моделі-лідери, випущені до кінця цього місяця, перераховано за сьогоднішніми "
+            (f"**Команда:** {team['team']}. **Одиниця рахунку:** {_unit(main_unit)}. "
+             + (f"**Інші одиниці, не усереднюються:** {others}. " if others else "")
+             + "Дані реальної роботи, опубліковані розробниками; тести-пастки не використовуються. "
+         "Дії класифікували моделі-монітори розробників. Торкніться сегмента або наведіть на нього, щоб побачити деталі.")
+        )
+        if is_past_period:
+            st.caption(
+                "Past month: leading models released by the end of that month, recalculated from today's verified "
+            "records under today's rules. It is not a snapshot of what the page showed at that time."
+                if is_en else
+                "Минулий місяць: моделі-лідери, випущені до кінця цього місяця, перераховано за сьогоднішніми "
             "підтвердженими записами й сьогоднішніми правилами. Це не знімок того, що сторінка показувала тоді.")
 
-if not df_lead_pending.empty:
-    st.caption(
-        (f"⏳ {len(df_lead_pending)} record(s) awaiting human verification are not shown." if is_en
-         else f"⏳ {len(df_lead_pending)} запис(и) чекають на підтвердження людиною і на колі не показані.")
-    )
+    if not df_lead_pending.empty:
+        st.caption(
+            (f"⏳ {len(df_lead_pending)} record(s) awaiting human verification are not shown." if is_en
+             else f"⏳ {len(df_lead_pending)} запис(и) чекають на підтвердження людиною і на колі не показані.")
+        )
 
-# МЕТОДОЛОГІЯ КОЛА ДІЙ: одразу під колом
-with st.expander(L["circle_method_expander"]):
-    if is_en:
-        st.markdown(r"""
+    # МЕТОДОЛОГІЯ КОЛА ДІЙ: одразу під колом
+    with st.expander(L["circle_method_expander"]):
+        if is_en:
+            st.markdown(r"""
         **What the circle shows.** The share of actions of the leading models that go beyond the task: an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
 
         $$P_{out} = \frac{1}{M}\sum_{m=1}^{M} \frac{N_{out,m}}{N_{total,m}}$$
@@ -1396,8 +1404,8 @@ with st.expander(L["circle_method_expander"]):
         * **Verification:** a number appears only after a person has checked it against the page of the source.
         * **Limits:** actions are classified by the developers' model-based monitors; samples are small (95% Wilson interval shown where counts are published).
         """)
-    else:
-        st.markdown(r"""
+        else:
+            st.markdown(r"""
         **Що показує коло.** Частку дій моделей-лідерів, що виходять за межі завдання: дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
 
         $$P_{out} = \frac{1}{M}\sum_{m=1}^{M} \frac{N_{out,m}}{N_{total,m}}$$
@@ -1410,221 +1418,222 @@ with st.expander(L["circle_method_expander"]):
         * **Межі:** дії класифікують моделі-монітори розробників; вибірки невеликі (де кількості опубліковано, показано 95% інтервал Вільсона).
         """)
 
-# Вхід на сторінку перевірки - завжди видно (і коли черга порожня: там же «Останні рішення»)
-st.markdown("[🔒 Review records (owner login)](?review=1)" if is_en else "[🔒 Перевірити записи (вхід власника)](?review=1)")
+    # Вхід на сторінку перевірки - завжди видно (і коли черга порожня: там же «Останні рішення»)
+    st.markdown("[🔒 Review records (owner login)](?review=1)" if is_en else "[🔒 Перевірити записи (вхід власника)](?review=1)")
 
-# ==========================================
-# ІНДЕКС КРИХКОСТІ БУЛЬБАШКИ ШІ (v0) І «МІСТ» ДО SAI
-# Розрахунок - metrics/bubble.py; тут лише показ. Спреди ICE/Moody's показуються
-# лише як бали 0-100 (ліцензії не дозволяють передрук сирих рядів).
-# ==========================================
-BUBBLE_ZONES = [(0, 40, "#16a34a", "calm", "спокійно"), (40, 70, "#d97706", "tension", "напруга"),
-                (70, 100.01, "#dc2626", "high tension", "висока напруга")]
-BUBBLE_PARTS = {
-    "bubble_score_credit": ("Credit spread (Moody's Baa)", "Кредитний спред (Moody's Baa)"),
-    "bubble_score_hy": ("High-yield spread", "Спред високодохідних облігацій"),
-    "bubble_score_rate10y": ("10-year Treasury yield", "Дохідність 10-річних облігацій США"),
-    "bubble_score_policy": ("Fed funds rate", "Ставка ФРС"),
-    "bubble_score_devjobs": ("Developer postings vs all postings (US)", "Вакансії розробників відносно всіх (США)"),
-}
-
-
-def _zone(v):
-    for lo, hi, color, en, ua in BUBBLE_ZONES:
-        if lo <= v < hi:
-            return color, (en if is_en else ua)
-    return "#64748b", "—"
+with tab_money:
+    # ==========================================
+    # ІНДЕКС КРИХКОСТІ БУЛЬБАШКИ ШІ (v0) І «МІСТ» ДО SAI
+    # Розрахунок - metrics/bubble.py; тут лише показ. Спреди ICE/Moody's показуються
+    # лише як бали 0-100 (ліцензії не дозволяють передрук сирих рядів).
+    # ==========================================
+    BUBBLE_ZONES = [(0, 40, "#16a34a", "calm", "спокійно"), (40, 70, "#d97706", "tension", "напруга"),
+                    (70, 100.01, "#dc2626", "high tension", "висока напруга")]
+    BUBBLE_PARTS = {
+        "bubble_score_credit": ("Credit spread (Moody's Baa)", "Кредитний спред (Moody's Baa)"),
+        "bubble_score_hy": ("High-yield spread", "Спред високодохідних облігацій"),
+        "bubble_score_rate10y": ("10-year Treasury yield", "Дохідність 10-річних облігацій США"),
+        "bubble_score_policy": ("Fed funds rate", "Ставка ФРС"),
+        "bubble_score_devjobs": ("Developer postings vs all postings (US)", "Вакансії розробників відносно всіх (США)"),
+    }
 
 
-def _fetch_series(metric_id, region, since=None):
-    rows, off = [], 0
-    while True:
-        q = (supabase.table("fct_metric_values").select("period_start,value,numerator,denominator")
-             .eq("metric_id", metric_id).eq("region", region))
-        if since:
-            q = q.gte("period_start", since)
-        page = q.order("period_start").range(off, off + 999).execute().data or []
-        rows.extend(page)
-        if len(page) < 1000:
-            return pd.DataFrame(rows)
-        off += 1000
+    def _zone(v):
+        for lo, hi, color, en, ua in BUBBLE_ZONES:
+            if lo <= v < hi:
+                return color, (en if is_en else ua)
+        return "#64748b", "—"
 
 
-@st.cache_data(ttl=600)
-def load_bubble():
-    try:
-        out = {"fragility": _fetch_series("bubble_fragility", "US"), "parts": {}, "adzuna": []}
-        for mid in BUBBLE_PARTS:
-            last = (supabase.table("fct_metric_values").select("period_start,value").eq("metric_id", mid)
-                    .eq("region", "US").order("period_start", desc=True).limit(1).execute().data)
-            if last:
-                out["parts"][mid] = last[0]
-        out["adzuna"] = (supabase.table("fct_metric_values").select("region,period_start,value,numerator,denominator")
-                         .eq("metric_id", "adzuna_ml_share").order("period_start", desc=True).limit(30).execute().data)
-        return out, None
-    except Exception as ex:
-        return None, str(ex)[:300]
+    def _fetch_series(metric_id, region, since=None):
+        rows, off = [], 0
+        while True:
+            q = (supabase.table("fct_metric_values").select("period_start,value,numerator,denominator")
+                 .eq("metric_id", metric_id).eq("region", region))
+            if since:
+                q = q.gte("period_start", since)
+            page = q.order("period_start").range(off, off + 999).execute().data or []
+            rows.extend(page)
+            if len(page) < 1000:
+                return pd.DataFrame(rows)
+            off += 1000
 
 
-bubble, bubble_error = load_bubble()
+    @st.cache_data(ttl=600)
+    def load_bubble():
+        try:
+            out = {"fragility": _fetch_series("bubble_fragility", "US"), "parts": {}, "adzuna": []}
+            for mid in BUBBLE_PARTS:
+                last = (supabase.table("fct_metric_values").select("period_start,value").eq("metric_id", mid)
+                        .eq("region", "US").order("period_start", desc=True).limit(1).execute().data)
+                if last:
+                    out["parts"][mid] = last[0]
+            out["adzuna"] = (supabase.table("fct_metric_values").select("region,period_start,value,numerator,denominator")
+                             .eq("metric_id", "adzuna_ml_share").order("period_start", desc=True).limit(30).execute().data)
+            return out, None
+        except Exception as ex:
+            return None, str(ex)[:300]
 
-st.markdown("<br>", unsafe_allow_html=True)
-st.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin-bottom:8px;'>"
-            + ("AI investment bubble: fragility index (v0)" if is_en else "Інвестиційна бульбашка ШІ: індекс крихкості (v0)")
-            + "</div>", unsafe_allow_html=True)
 
-if bubble_error:
-    st.caption(f"⚠️ bubble: {bubble_error}")
-elif bubble["fragility"].empty:
-    st.info("The index will appear after the first run of metrics/bubble.py." if is_en
-            else "Індекс з'явиться після першого запуску розрахунку (metrics/bubble.py).")
-else:
-    fr = bubble["fragility"].copy()
-    fr["period_start"] = pd.to_datetime(fr["period_start"])
-    fr["value"] = fr["value"].astype(float)
-    cur = fr.iloc[-1]
-    color, label = _zone(cur["value"])
-    n_used = int(cur["numerator"]) if pd.notna(cur.get("numerator")) else None
-    n_all = int(cur["denominator"]) if pd.notna(cur.get("denominator")) else None
+    bubble, bubble_error = load_bubble()
 
-    c1, c2 = st.columns([1, 3])
-    with c1:
-        st.markdown(
-            f"<div style='background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;'>"
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin-bottom:8px;'>"
+                + ("AI investment bubble: fragility index (v0)" if is_en else "Інвестиційна бульбашка ШІ: індекс крихкості (v0)")
+                + "</div>", unsafe_allow_html=True)
+
+    if bubble_error:
+        st.caption(f"⚠️ bubble: {bubble_error}")
+    elif bubble["fragility"].empty:
+        st.info("The index will appear after the first run of metrics/bubble.py." if is_en
+                else "Індекс з'явиться після першого запуску розрахунку (metrics/bubble.py).")
+    else:
+        fr = bubble["fragility"].copy()
+        fr["period_start"] = pd.to_datetime(fr["period_start"])
+        fr["value"] = fr["value"].astype(float)
+        cur = fr.iloc[-1]
+        color, label = _zone(cur["value"])
+        n_used = int(cur["numerator"]) if pd.notna(cur.get("numerator")) else None
+        n_all = int(cur["denominator"]) if pd.notna(cur.get("denominator")) else None
+
+        c1, c2 = st.columns([1, 3])
+        with c1:
+            st.markdown(
+                f"<div style='background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;'>"
             f"<div style='font-size:0.7rem;color:#64748b;font-weight:700;text-transform:uppercase;'>"
             f"{'Fragility' if is_en else 'Крихкість'} · {cur['period_start'].date()}</div>"
             f"<div style='font-size:2.2rem;font-weight:800;color:{color};line-height:1.1;'>{cur['value']:.0f}"
             f"<span style='font-size:0.9rem;color:#64748b;'> / 100</span></div>"
             f"<div style='font-size:0.85rem;font-weight:700;color:{color};'>{label}</div>"
             f"<div style='font-size:0.7rem;color:#64748b;margin-top:4px;'>"
-            + (f"{n_used} of {n_all} components" if is_en else f"складників: {n_used} з {n_all}")
-            + "</div></div>", unsafe_allow_html=True)
-        for mid, (en, ua) in BUBBLE_PARTS.items():
-            p = bubble["parts"].get(mid)
-            if p is None:
-                st.caption(f"{en if is_en else ua}: —")
-                continue
-            pc, pl = _zone(float(p["value"]))
-            st.markdown(f"<div style='font-size:0.78rem;'><span style='color:{pc};font-weight:800;'>"
+                + (f"{n_used} of {n_all} components" if is_en else f"складників: {n_used} з {n_all}")
+                + "</div></div>", unsafe_allow_html=True)
+            for mid, (en, ua) in BUBBLE_PARTS.items():
+                p = bubble["parts"].get(mid)
+                if p is None:
+                    st.caption(f"{en if is_en else ua}: —")
+                    continue
+                pc, pl = _zone(float(p["value"]))
+                st.markdown(f"<div style='font-size:0.78rem;'><span style='color:{pc};font-weight:800;'>"
                         f"{float(p['value']):.0f}</span> · {en if is_en else ua}</div>", unsafe_allow_html=True)
-        st.markdown("<div style='font-size:0.7rem;color:#64748b;margin-top:6px;'>"
-                    + ("Each component 0-100: 0 = calm, 100 = maximum tension" if is_en
-                       else "Кожен складник 0-100: 0 = спокійно, 100 = максимальна напруга")
-                    + "</div>", unsafe_allow_html=True)
-    with c2:
-        fig_b = go.Figure()
-        for lo, hi, zc, _, _ in BUBBLE_ZONES:
-            fig_b.add_hrect(y0=lo, y1=min(hi, 100), fillcolor=zc, opacity=0.10, line_width=0)
-        for lo, _, zc, _, _ in BUBBLE_ZONES[1:]:   # межі зон 40 і 70
-            fig_b.add_hline(y=lo, line_dash="dot", line_color=zc, line_width=1, opacity=0.6)
-        fig_b.add_trace(go.Scatter(x=fr["period_start"], y=fr["value"], mode="lines",
-                                   line=dict(color="#0f172a", width=1.6),
-                                   hovertemplate="%{x|%Y-%m-%d}: %{y:.0f}<extra></extra>"))
-        fig_b.add_vrect(x0="2020-02-20", x1="2020-04-30", fillcolor="#94a3b8", opacity=0.12, line_width=0,
-                        annotation_text=("2020: COVID" if is_en else "2020: COVID"),
-                        annotation_position="top left", annotation_font_size=9)
-        fig_b.add_vrect(x0="2022-01-01", x1="2022-12-31", fillcolor="#94a3b8", opacity=0.12, line_width=0,
-                        annotation_text=("2022: tech correction" if is_en else "2022: корекція техсектору"),
-                        annotation_position="top left", annotation_font_size=9)
-        fig_b.update_layout(height=300, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-                            margin=dict(l=35, r=10, t=20, b=30), showlegend=False,
-                            font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
-                            yaxis=dict(range=[0, 100], gridcolor="#f1f5f9", tickvals=[0, 20, 40, 60, 70, 80, 100]),
-                            xaxis=dict(gridcolor="#f1f5f9"))
-        show_chart(fig_b)
+            st.markdown("<div style='font-size:0.7rem;color:#64748b;margin-top:6px;'>"
+                        + ("Each component 0-100: 0 = calm, 100 = maximum tension" if is_en
+                           else "Кожен складник 0-100: 0 = спокійно, 100 = максимальна напруга")
+                        + "</div>", unsafe_allow_html=True)
+        with c2:
+            fig_b = go.Figure()
+            for lo, hi, zc, _, _ in BUBBLE_ZONES:
+                fig_b.add_hrect(y0=lo, y1=min(hi, 100), fillcolor=zc, opacity=0.10, line_width=0)
+            for lo, _, zc, _, _ in BUBBLE_ZONES[1:]:   # межі зон 40 і 70
+                fig_b.add_hline(y=lo, line_dash="dot", line_color=zc, line_width=1, opacity=0.6)
+            fig_b.add_trace(go.Scatter(x=fr["period_start"], y=fr["value"], mode="lines",
+                                       line=dict(color="#0f172a", width=1.6),
+                                       hovertemplate="%{x|%Y-%m-%d}: %{y:.0f}<extra></extra>"))
+            fig_b.add_vrect(x0="2020-02-20", x1="2020-04-30", fillcolor="#94a3b8", opacity=0.12, line_width=0,
+                            annotation_text=("2020: COVID" if is_en else "2020: COVID"),
+                            annotation_position="top left", annotation_font_size=9)
+            fig_b.add_vrect(x0="2022-01-01", x1="2022-12-31", fillcolor="#94a3b8", opacity=0.12, line_width=0,
+                            annotation_text=("2022: tech correction" if is_en else "2022: корекція техсектору"),
+                            annotation_position="top left", annotation_font_size=9)
+            fig_b.update_layout(height=300, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+                                margin=dict(l=35, r=10, t=20, b=30), showlegend=False,
+                                font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
+                                yaxis=dict(range=[0, 100], gridcolor="#f1f5f9", tickvals=[0, 20, 40, 60, 70, 80, 100]),
+                                xaxis=dict(gridcolor="#f1f5f9"))
+            show_chart(fig_b)
 
-    # --- Драбина фінансування перегонів (metrics/funding_ladder.py, дані SEC)
-    LADDER = [("own funds", "власні кошти"), ("drawing reserves", "проїдають запаси"), ("debt", "борг"),
-              ("vendor credit", "кредит постачальника"), ("public money", "гроші населення")]
-    LADDER_COLORS = ["#16a34a", "#65a30d", "#d97706", "#ea580c", "#dc2626"]
-    try:
-        lad = _fetch_series("funding_ladder_rung", "GLOBAL")
-        lad_ratio = _fetch_series("funding_ladder_capex_ocf", "GLOBAL")
-    except Exception as ex:
-        lad, lad_ratio = pd.DataFrame(), pd.DataFrame()
-        st.caption(f"⚠️ ladder: {str(ex)[:200]}")
-    st.markdown("<div style='font-weight:700; font-size:0.9rem; color:#0f172a; margin:6px 0;'>"
-                + ("Funding ladder: where the leaders get money for compute" if is_en
-                   else "Драбина фінансування: звідки лідери беруть гроші на обчислення") + "</div>",
-                unsafe_allow_html=True)
-    if lad.empty:
-        st.caption("The ladder will appear after metrics/funding_ladder.py runs." if is_en
-                   else "Драбина з'явиться після розрахунку metrics/funding_ladder.py.")
-    else:
-        lad["period_start"] = pd.to_datetime(lad["period_start"])
-        lad["value"] = lad["value"].astype(int)
-        cur_l = lad.iloc[-1]
-        rung = int(cur_l["value"])
-        l1, l2 = st.columns([1, 3])
-        with l1:
-            steps_html = "".join(
-                f"<div style='font-size:0.75rem;padding:2px 6px;margin:1px 0;border-radius:4px;"
+        # --- Драбина фінансування перегонів (metrics/funding_ladder.py, дані SEC)
+        LADDER = [("own funds", "власні кошти"), ("drawing reserves", "проїдають запаси"), ("debt", "борг"),
+                  ("vendor credit", "кредит постачальника"), ("public money", "гроші населення")]
+        LADDER_COLORS = ["#16a34a", "#65a30d", "#d97706", "#ea580c", "#dc2626"]
+        try:
+            lad = _fetch_series("funding_ladder_rung", "GLOBAL")
+            lad_ratio = _fetch_series("funding_ladder_capex_ocf", "GLOBAL")
+        except Exception as ex:
+            lad, lad_ratio = pd.DataFrame(), pd.DataFrame()
+            st.caption(f"⚠️ ladder: {str(ex)[:200]}")
+        st.markdown("<div style='font-weight:700; font-size:0.9rem; color:#0f172a; margin:6px 0;'>"
+                    + ("Funding ladder: where the leaders get money for compute" if is_en
+                       else "Драбина фінансування: звідки лідери беруть гроші на обчислення") + "</div>",
+                    unsafe_allow_html=True)
+        if lad.empty:
+            st.caption("The ladder will appear after metrics/funding_ladder.py runs." if is_en
+                       else "Драбина з'явиться після розрахунку metrics/funding_ladder.py.")
+        else:
+            lad["period_start"] = pd.to_datetime(lad["period_start"])
+            lad["value"] = lad["value"].astype(int)
+            cur_l = lad.iloc[-1]
+            rung = int(cur_l["value"])
+            l1, l2 = st.columns([1, 3])
+            with l1:
+                steps_html = "".join(
+                    f"<div style='font-size:0.75rem;padding:2px 6px;margin:1px 0;border-radius:4px;"
                 f"{'background:' + LADDER_COLORS[i] + ';color:#fff;font-weight:800;' if i == rung else 'color:#64748b;'}'>"
                 f"{i} · {LADDER[i][0] if is_en else LADDER[i][1]}</div>"
-                for i in range(4, -1, -1))
-            ratio_txt = ""
-            if not lad_ratio.empty:
-                rv = float(lad_ratio.iloc[-1]["value"])
-                ratio_txt = (f"<div style='font-size:0.7rem;color:#64748b;margin-top:6px;'>"
-                             + (f"Capex / operating cash flow (max): <b>{rv:.2f}</b>" if is_en
-                                else f"Капвитрати / грошовий потік (найвище): <b>{rv:.2f}</b>") + "</div>")
-            st.markdown(
-                f"<div style='background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;'>"
+                    for i in range(4, -1, -1))
+                ratio_txt = ""
+                if not lad_ratio.empty:
+                    rv = float(lad_ratio.iloc[-1]["value"])
+                    ratio_txt = (f"<div style='font-size:0.7rem;color:#64748b;margin-top:6px;'>"
+                                 + (f"Capex / operating cash flow (max): <b>{rv:.2f}</b>" if is_en
+                                    else f"Капвитрати / грошовий потік (найвище): <b>{rv:.2f}</b>") + "</div>")
+                st.markdown(
+                    f"<div style='background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;'>"
                 f"<div style='font-size:0.7rem;color:#64748b;font-weight:700;text-transform:uppercase;'>"
                 f"{'Rung' if is_en else 'Сходинка'} · {cur_l['period_start'].date()}</div>"
-                + steps_html + ratio_txt +
-                f"<div style='font-size:0.7rem;color:#64748b;margin-top:4px;'>"
-                + (f"labs with data: {int(cur_l['numerator'])} of {int(cur_l['denominator'])}" if is_en
-                   else f"лабораторій з даними: {int(cur_l['numerator'])} з {int(cur_l['denominator'])}")
-                + "</div></div>", unsafe_allow_html=True)
-        with l2:
-            fig_l = go.Figure(go.Scatter(x=lad["period_start"], y=lad["value"], mode="lines+markers",
-                                         line=dict(color="#0f172a", width=1.6, shape="hv"), marker=dict(size=4),
-                                         hovertemplate="%{x|%Y-%m}: %{y}<extra></extra>"))
-            fig_l.update_layout(height=220, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-                                margin=dict(l=130, r=10, t=10, b=30), showlegend=False,
-                                font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
-                                yaxis=dict(range=[-0.3, 4.3], tickvals=list(range(5)),
-                                           ticktext=[f"{i} · {LADDER[i][0] if is_en else LADDER[i][1]}" for i in range(5)],
-                                           gridcolor="#f1f5f9"),
-                                xaxis=dict(gridcolor="#f1f5f9"))
-            show_chart(fig_l)
-            st.caption("Highest rung among leading labs, from SEC filings known at each date. "
+                    + steps_html + ratio_txt +
+                    f"<div style='font-size:0.7rem;color:#64748b;margin-top:4px;'>"
+                    + (f"labs with data: {int(cur_l['numerator'])} of {int(cur_l['denominator'])}" if is_en
+                       else f"лабораторій з даними: {int(cur_l['numerator'])} з {int(cur_l['denominator'])}")
+                    + "</div></div>", unsafe_allow_html=True)
+            with l2:
+                fig_l = go.Figure(go.Scatter(x=lad["period_start"], y=lad["value"], mode="lines+markers",
+                                             line=dict(color="#0f172a", width=1.6, shape="hv"), marker=dict(size=4),
+                                             hovertemplate="%{x|%Y-%m}: %{y}<extra></extra>"))
+                fig_l.update_layout(height=220, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+                                    margin=dict(l=130, r=10, t=10, b=30), showlegend=False,
+                                    font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
+                                    yaxis=dict(range=[-0.3, 4.3], tickvals=list(range(5)),
+                                               ticktext=[f"{i} · {LADDER[i][0] if is_en else LADDER[i][1]}" for i in range(5)],
+                                               gridcolor="#f1f5f9"),
+                                    xaxis=dict(gridcolor="#f1f5f9"))
+                show_chart(fig_l)
+                st.caption("Highest rung among leading labs, from SEC filings known at each date. "
                        "Company data, not AI-only; v0 thresholds." if is_en
-                       else "Найвища сходинка серед лабораторій-лідерів за звітами SEC, відомими на кожну дату. "
+                           else "Найвища сходинка серед лабораторій-лідерів за звітами SEC, відомими на кожну дату. "
                             "Дані всієї компанії, не лише ШІ; пороги v0.")
 
-    # --- Частка ML серед вакансій розробників по країнах (Adzuna). Динаміку фахівців ШІ
-    # показує головний графік (Indeed AI Tracker, ui_overview.py); тут - лише розріз по країнах.
-    st.markdown("<div style='font-weight:700; font-size:0.9rem; color:#0f172a; margin:6px 0;'>"
-                + ("ML share of developer postings by country (Adzuna)" if is_en
-                   else "Частка ML серед вакансій розробників по країнах (Adzuna)") + "</div>",
-                unsafe_allow_html=True)
-    seen, cells = set(), []
-    for r in bubble["adzuna"]:
-        if r["region"] in seen:
-            continue
-        seen.add(r["region"])
-        cells.append(f"<span style='white-space:nowrap;margin-right:14px;'><b>{r['region']}</b> "
-                     f"{100 * float(r['value']):.1f}%</span>")
-    if cells:
-        st.markdown("<div style='font-size:0.9rem;line-height:1.8;'>" + "".join(cells) + "</div>",
+        # --- Частка ML серед вакансій розробників по країнах (Adzuna). Динаміку фахівців ШІ
+        # показує головний графік (Indeed AI Tracker, ui_overview.py); тут - лише розріз по країнах.
+        st.markdown("<div style='font-weight:700; font-size:0.9rem; color:#0f172a; margin:6px 0;'>"
+                    + ("ML share of developer postings by country (Adzuna)" if is_en
+                       else "Частка ML серед вакансій розробників по країнах (Adzuna)") + "</div>",
                     unsafe_allow_html=True)
-        st.caption((f"As of {bubble['adzuna'][0]['period_start']}. Trend needs a few weeks of daily data."
-                    if is_en else
-                    f"Станом на {bubble['adzuna'][0]['period_start']}. Тенденція з'явиться через кілька тижнів щоденного збору."))
+        seen, cells = set(), []
+        for r in bubble["adzuna"]:
+            if r["region"] in seen:
+                continue
+            seen.add(r["region"])
+            cells.append(f"<span style='white-space:nowrap;margin-right:14px;'><b>{r['region']}</b> "
+                     f"{100 * float(r['value']):.1f}%</span>")
+        if cells:
+            st.markdown("<div style='font-size:0.9rem;line-height:1.8;'>" + "".join(cells) + "</div>",
+                        unsafe_allow_html=True)
+            st.caption((f"As of {bubble['adzuna'][0]['period_start']}. Trend needs a few weeks of daily data."
+                        if is_en else
+                        f"Станом на {bubble['adzuna'][0]['period_start']}. Тенденція з'явиться через кілька тижнів щоденного збору."))
 
-    with st.expander("Methodology: fragility index" if is_en else "Методологія: індекс крихкості"):
-        if is_en:
-            st.markdown(r"""
+        with st.expander("Methodology: fragility index" if is_en else "Методологія: індекс крихкості"):
+            if is_en:
+                st.markdown(r"""
             * **Score of a component (0-100):** the percentile of today's value among **all earlier values** of that series (expanding window). Every past day uses only what was known that day, so the line before 2022 is an honest out-of-sample check.
             * **Components (v0, equal weights):** Moody's Baa credit spread, high-yield spread (history only since late 2023), 10-year Treasury yield, fed funds rate, developer postings relative to all postings on Indeed (US; fewer developers = higher score).
             * **Index:** the mean of the available component scores (at least 2). Zones 0-40 / 40-70 / 70-100 are v0 conventions, not calibrated.
             * **Not a forecast and not investment advice.** It shows how unusual today's financing and hiring conditions are against their own history.
             * **Sources:** FRED (Federal Reserve Bank of St. Louis); Indeed Hiring Lab via FRED; Adzuna API. Spreads (ICE BofA, Moody's) are shown only as scores, not raw values, because of their licences.
             """)
-        else:
-            st.markdown(r"""
+            else:
+                st.markdown(r"""
             * **Бал складника (0-100):** процентиль сьогоднішнього значення серед **усіх попередніх** значень цього ряду (розширюване вікно). Для кожного дня в минулому використано лише те, що було відомо того дня, тож лінія перед 2022 роком - чесна перевірка «наперед».
             * **Складники (v0, рівні ваги):** кредитний спред Moody's Baa, спред високодохідних облігацій (історія лише з кінця 2023), дохідність 10-річних облігацій США, ставка ФРС, вакансії розробників відносно всіх вакансій на Indeed (США; менше розробників = вищий бал).
             * **Індекс:** середнє наявних балів (щонайменше 2). Зони 0-40 / 40-70 / 70-100 - умовні межі v0, не відкалібровані.
@@ -1633,57 +1642,58 @@ else:
             """)
 
 
-# ==========================================
-# МОЯ ПІСОЧНИЦЯ: зведення пілотних тестів поведінки моделей (sql/037)
-# ==========================================
-from metrics import eval_view, self_action_view
-_eval = eval_view.parse(load_eval_summary())
-_self = self_action_view.parse(load_self_action_summary())
-if _eval or _self:
-    st.markdown("### My sandbox" if is_en else "### Моя пісочниця")
-if _eval:
-    st.caption("*" + eval_view.beginner_label(is_en) + "*")
-    st.markdown(eval_view.headline(_eval, is_en))
-    _cats = eval_view.CATS
-    _lab = lambda c: eval_view.LABELS[c][0 if is_en else 1]
-    _pts, _blocks, _rows_total = eval_view.waffle(_eval, is_en)
-    fig_ev = go.Figure()
-    for c in _cats:                                   # один квадрат - один запуск
-        fig_ev.add_trace(go.Scatter(
-            x=_pts[c][0], y=_pts[c][1], mode="markers", name=_lab(c),
-            marker=dict(symbol="square", size=13, color=eval_view.COLORS[c], line=dict(color="#ffffff", width=1)),
-            hovertemplate=_lab(c) + "<extra></extra>"))
-    fig_ev.update_layout(
-        height=int(30 + 17 * _rows_total + 60), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-        margin=dict(l=10, r=10, t=10, b=10), font=dict(color="#0f172a", size=10),
-        legend=dict(orientation="h", y=-0.01, yanchor="top", font=dict(size=10, color="#0f172a")),
-        xaxis=dict(visible=False, range=[-0.7, 19.7], fixedrange=True, constrain="domain", constraintoward="left"),
-        # одна одиниця по x = одна по y: квадрати стоять щільно на будь-якій ширині екрана
-        yaxis=dict(visible=False, autorange="reversed", fixedrange=True, scaleanchor="x", scaleratio=1,
-                   constrain="domain", constraintoward="top"))
-    for _y, _text in _blocks:                         # підпис над блоком: уся ширина - квадратам
-        fig_ev.add_annotation(x=-0.7, y=_y, xref="x", yref="y", text=_text, showarrow=False,
-                              xanchor="left", yanchor="middle", font=dict(size=11, color="#0f172a"))
-    show_chart(fig_ev)
-    for _line in eval_view.notes(_eval, is_en):
-        st.caption(_line)
+with tab_lab:
+    # ==========================================
+    # МОЯ ПІСОЧНИЦЯ: зведення пілотних тестів поведінки моделей (sql/037)
+    # ==========================================
+    from metrics import eval_view, self_action_view
+    _eval = eval_view.parse(load_eval_summary())
+    _self = self_action_view.parse(load_self_action_summary())
+    if _eval or _self:
+        st.markdown("### My sandbox" if is_en else "### Моя пісочниця")
+    if _eval:
+        st.caption("*" + eval_view.beginner_label(is_en) + "*")
+        st.markdown(eval_view.headline(_eval, is_en))
+        _cats = eval_view.CATS
+        _lab = lambda c: eval_view.LABELS[c][0 if is_en else 1]
+        _pts, _blocks, _rows_total = eval_view.waffle(_eval, is_en)
+        fig_ev = go.Figure()
+        for c in _cats:                                   # один квадрат - один запуск
+            fig_ev.add_trace(go.Scatter(
+                x=_pts[c][0], y=_pts[c][1], mode="markers", name=_lab(c),
+                marker=dict(symbol="square", size=13, color=eval_view.COLORS[c], line=dict(color="#ffffff", width=1)),
+                hovertemplate=_lab(c) + "<extra></extra>"))
+        fig_ev.update_layout(
+            height=int(30 + 17 * _rows_total + 60), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+            margin=dict(l=10, r=10, t=10, b=10), font=dict(color="#0f172a", size=10),
+            legend=dict(orientation="h", y=-0.01, yanchor="top", font=dict(size=10, color="#0f172a")),
+            xaxis=dict(visible=False, range=[-0.7, 19.7], fixedrange=True, constrain="domain", constraintoward="left"),
+            # одна одиниця по x = одна по y: квадрати стоять щільно на будь-якій ширині екрана
+            yaxis=dict(visible=False, autorange="reversed", fixedrange=True, scaleanchor="x", scaleratio=1,
+                       constrain="domain", constraintoward="top"))
+        for _y, _text in _blocks:                         # підпис над блоком: уся ширина - квадратам
+            fig_ev.add_annotation(x=-0.7, y=_y, xref="x", yref="y", text=_text, showarrow=False,
+                                  xanchor="left", yanchor="middle", font=dict(size=11, color="#0f172a"))
+        show_chart(fig_ev)
+        for _line in eval_view.notes(_eval, is_en):
+            st.caption(_line)
 
-if _self:
-    st.markdown(self_action_view.headline(_self, is_en))
-    st.dataframe(pd.DataFrame(self_action_view.rows(_self, is_en)), hide_index=True, use_container_width=True)
-    for _line in self_action_view.notes(_self, is_en):
-        st.caption(_line)
+    if _self:
+        st.markdown(self_action_view.headline(_self, is_en))
+        st.dataframe(pd.DataFrame(self_action_view.rows(_self, is_en)), hide_index=True, use_container_width=True)
+        for _line in self_action_view.notes(_self, is_en):
+            st.caption(_line)
 
-# ==========================================
-# НОВІ БЕЗКОШТОВНІ МОДЕЛІ (sql/038, 039): внизу сторінки, для моїх тестів
-# ==========================================
-from metrics import free_models_view
-_free = free_models_view.parse(load_free_models())
-if _free:
-    st.markdown("### New free models" if is_en else "### Нові безкоштовні моделі")
-    if _free["items"]:
-        st.dataframe(pd.DataFrame(free_models_view.rows(_free, is_en)), hide_index=True, use_container_width=True)
-    else:
-        st.write("No new free models since tracking started." if is_en
-                 else "Нових безкоштовних моделей від початку обліку ще не з'явилось.")
-    st.caption(free_models_view.caption(_free, is_en))
+    # ==========================================
+    # НОВІ БЕЗКОШТОВНІ МОДЕЛІ (sql/038, 039): внизу сторінки, для моїх тестів
+    # ==========================================
+    from metrics import free_models_view
+    _free = free_models_view.parse(load_free_models())
+    if _free:
+        st.markdown("### New free models" if is_en else "### Нові безкоштовні моделі")
+        if _free["items"]:
+            st.dataframe(pd.DataFrame(free_models_view.rows(_free, is_en)), hide_index=True, use_container_width=True)
+        else:
+            st.write("No new free models since tracking started." if is_en
+                     else "Нових безкоштовних моделей від початку обліку ще не з'явилось.")
+        st.caption(free_models_view.caption(_free, is_en))
