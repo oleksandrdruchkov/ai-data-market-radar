@@ -537,91 +537,83 @@ ui_overview.render_growth(supabase, is_en)
 # ==========================================
 # ТЕМИ: вкладки. Код блоків виконується у своєму порядку, порядок вкладок задано тут.
 # ==========================================
-tab_aut, tab_act, tab_people, tab_money, tab_lab = st.tabs(
-    ["Autonomy", "Leader actions", "People & jobs", "Money", "Sandbox"] if is_en else
-    ["Автономність", "Дії лідерів", "Люди й праця", "Гроші", "Пісочниця"])
+tab_aut, tab_act, tab_people, tab_money, tab_future, tab_lab = st.tabs(
+    ["Autonomy", "Leader actions", "People & jobs", "Money", "Future roles", "Sandbox"] if is_en else
+    ["Автономність", "Дії лідерів", "Люди й праця", "Гроші", "Майбутні ролі", "Пісочниця"])
 
 with tab_people:
     # ==========================================
     # ВАКАНСІЇ: НАВИЧКИ ЗА РЕГІОНОМ, НАПРЯМОМ І РІВНЕМ
     # Стоїть одразу під вибором регіону й плитками, бо саме цей графік вони змінюють.
     # ==========================================
-    selected_view = st.selectbox(
-        "Select Analytics View",
-        options=[L["tab_demand"], L["tab_future"]],
-        index=0,
-        label_visibility="collapsed"
-    )
+    f_chart_skills = filtered_skills.copy()
+    if selected_track != "All" and "track" in f_chart_skills.columns:
+        f_chart_skills = f_chart_skills[f_chart_skills["track"] == selected_track]
+    if selected_level != "All" and "experience_level" in f_chart_skills.columns:
+        f_chart_skills = f_chart_skills[f_chart_skills["experience_level"] == selected_level]
 
-    if selected_view == L["tab_demand"]:
-        f_chart_skills = filtered_skills.copy()
-        if selected_track != "All" and "track" in f_chart_skills.columns:
-            f_chart_skills = f_chart_skills[f_chart_skills["track"] == selected_track]
-        if selected_level != "All" and "experience_level" in f_chart_skills.columns:
-            f_chart_skills = f_chart_skills[f_chart_skills["experience_level"] == selected_level]
-
-        if not f_chart_skills.empty:
-            agg = (
-                f_chart_skills.groupby("skill_name", as_index=False)["vacancy_count"]
-                .sum()
-                .sort_values(by="vacancy_count", ascending=True)
-                .tail(top_n)
-            )
-            calc_height = max(180, len(agg) * 26 + 35)
-            fig_skills = px.bar(
-                agg,
-                x="vacancy_count",
-                y="skill_name",
-                orientation="h",
-                text="vacancy_count",
-                color_discrete_sequence=["#0284c7"]
-            )
-            fig_skills = apply_clean_layout(fig_skills, height=calc_height)
-            fig_skills.update_traces(
-                textposition="inside",
-                insidetextfont=dict(color="#ffffff", size=10),
-                width=0.42
-            )
-            show_chart(fig_skills)
-            note = vacancy_note(load_vacancy_counts(), reg_lookup, selected_track, selected_level, is_en)
-            if note:
-                st.caption(note)
-        else:
-            st.caption(f"{L['empty_skills']} {reg_lookup}.")
-
+    if not f_chart_skills.empty:
+        agg = (
+            f_chart_skills.groupby("skill_name", as_index=False)["vacancy_count"]
+            .sum()
+            .sort_values(by="vacancy_count", ascending=True)
+            .tail(top_n)
+        )
+        calc_height = max(180, len(agg) * 26 + 35)
+        fig_skills = px.bar(
+            agg,
+            x="vacancy_count",
+            y="skill_name",
+            orientation="h",
+            text="vacancy_count",
+            color_discrete_sequence=["#0284c7"]
+        )
+        fig_skills = apply_clean_layout(fig_skills, height=calc_height)
+        fig_skills.update_traces(
+            textposition="inside",
+            insidetextfont=dict(color="#ffffff", size=10),
+            width=0.42
+        )
+        show_chart(fig_skills)
+        note = vacancy_note(load_vacancy_counts(), reg_lookup, selected_track, selected_level, is_en)
+        if note:
+            st.caption(note)
     else:
-        if not df_arxiv.empty:
-            st.caption(L["future_caption"])
-            total_items = len(df_arxiv)
-            for idx, row in df_arxiv.iterrows():
-                readiness_pct = int(min(92, max(38, 85 - (idx * (45 // max(1, total_items - 1))))))
+        st.caption(f"{L['empty_skills']} {reg_lookup}.")
 
-                if readiness_pct >= 75:
-                    stage_label = L["stage_high"]
-                    time_est = L["time_1_3"]
-                elif readiness_pct >= 55:
-                    stage_label = L["stage_frontier"]
-                    time_est = L["time_3_6"]
-                else:
-                    stage_label = L["stage_early"]
-                    time_est = L["time_6_9"]
+with tab_future:
+    if not df_arxiv.empty:
+        st.caption(L["future_caption"])
+        total_items = len(df_arxiv)
+        for idx, row in df_arxiv.iterrows():
+            readiness_pct = int(min(92, max(38, 85 - (idx * (45 // max(1, total_items - 1))))))
 
-                raw_summary = row.get("signal_summary", "")
-                role_display = str(row.get("predicted_role", "Emerging Specialist"))
-                desc_display = raw_summary
+            if readiness_pct >= 75:
+                stage_label = L["stage_high"]
+                time_est = L["time_1_3"]
+            elif readiness_pct >= 55:
+                stage_label = L["stage_frontier"]
+                time_est = L["time_3_6"]
+            else:
+                stage_label = L["stage_early"]
+                time_est = L["time_6_9"]
 
-                try:
-                    parsed_json = json.loads(raw_summary)
-                    if isinstance(parsed_json, dict):
-                        desc_display = parsed_json.get("en" if is_en else "ua", "")
-                        if is_en:
-                            role_display = parsed_json.get("role_en", role_display)
-                        else:
-                            role_display = parsed_json.get("role_ua", role_display)
-                except Exception:
-                    pass
+            raw_summary = row.get("signal_summary", "")
+            role_display = str(row.get("predicted_role", "Emerging Specialist"))
+            desc_display = raw_summary
 
-                st.markdown(f"""
+            try:
+                parsed_json = json.loads(raw_summary)
+                if isinstance(parsed_json, dict):
+                    desc_display = parsed_json.get("en" if is_en else "ua", "")
+                    if is_en:
+                        role_display = parsed_json.get("role_en", role_display)
+                    else:
+                        role_display = parsed_json.get("role_ua", role_display)
+            except Exception:
+                pass
+
+            st.markdown(f"""
             <div class="future-role-card">
               <div class="future-role-header">
                 <span class="future-role-title">{role_display}</span>
@@ -640,8 +632,8 @@ with tab_people:
               <div class="future-role-desc">{desc_display}</div>
             </div>
             """, unsafe_allow_html=True)
-        else:
-            st.caption(L["empty_arxiv"])
+    else:
+        st.caption(L["empty_arxiv"])
 
 with tab_aut:
     # ==========================================
