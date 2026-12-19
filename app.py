@@ -559,19 +559,16 @@ with tab_over:
     ui_overview.render_growth(supabase, is_en)
 
 with tab_people:
-    # Фільтри вакансій тут: регіон, напрям, рівень і розмір рейтингу стосуються лише вакансій
-    f_reg, f_track, f_level, f_top = st.columns(4)
+    # Фільтри вакансій тут: регіон і розмір рейтингу стосуються лише вакансій
+    f_reg, f_top = st.columns(2)
     with f_reg:
         # China - окремий регіон (sql/030): вакансії китайських лабораторій не входять в APAC
         reg_options = (["All Regions", "Europe", "US", "APAC", "China"] if is_en
                        else ["Всі регіони", "Europe", "US", "APAC", "China"])
         selected_region = st.selectbox("Region" if is_en else "Регіон", options=reg_options, index=0)
-    with f_track:
-        tracks = ["All"] + (sorted(df_skills_base["track"].dropna().unique().tolist()) if not df_skills_base.empty and "track" in df_skills_base.columns else [])
-        selected_track = st.selectbox("Role Track" if is_en else "Напрям ролі", tracks)
-    with f_level:
-        levels = ["All"] + (sorted(df_skills_base["experience_level"].dropna().unique().tolist()) if not df_skills_base.empty and "experience_level" in df_skills_base.columns else [])
-        selected_level = st.selectbox("Seniority Scope" if is_en else "Рівень досвіду", levels)
+    # Збір іде за регіонами й джерелами; напрям ролі та рівень у БД лише авто-класифікація
+    # (близько половини вакансій - "Not Specified"), тому як фільтри їх не показуємо.
+    selected_track = selected_level = "All"
     with f_top:
         top_n = st.slider("Top Skills" if is_en else "Топ навичок", 5, 20, 8)
 
