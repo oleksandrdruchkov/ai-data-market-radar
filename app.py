@@ -564,9 +564,6 @@ with tab_over:
             f"{src} — {STATE[state][0 if is_en else 1]}" + (f" ({_ago(h)})" if h is not None else "")
             for src, state, h in feed["problems"]))
 
-    if st.button("🔄 Sync Feed" if is_en else "🔄 Оновити фід"):
-        st.cache_data.clear()
-        st.rerun()
 
     st.markdown("<br>", unsafe_allow_html=True)
     ui_overview.render_growth(supabase, is_en)
