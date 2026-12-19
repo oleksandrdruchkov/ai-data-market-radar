@@ -228,7 +228,7 @@ div[data-testid="stElementContainer"]:has(style), div.element-container:has(styl
 
 /* вибір мови: в кінці ряду вкладок, у тому ж темному стилі */
 .st-key-langbox {
-    position: fixed !important; top: 33px; right: max(28px, calc((100vw - 1180px) / 2 + 28px));
+    position: fixed !important; top: 33px; right: max(44px, calc((100vw - 1180px) / 2 + 44px));
     width: 76px; z-index: 1000;
 }
 .st-key-langbox [data-baseweb="select"] > div {
@@ -271,7 +271,7 @@ h3 { font-size: 1.6rem !important; } h4 { font-size: 1.3rem !important; }
     .block-container { padding: 0 14px 2rem 14px !important; }
     [role="tablist"] { padding-right: 100px !important; }
     [role="tablist"]::before { display: none; }
-    .st-key-langbox { right: 22px; width: 70px; }
+    .st-key-langbox { right: 28px; width: 70px; }
 }
 </style>
 """, unsafe_allow_html=True)
