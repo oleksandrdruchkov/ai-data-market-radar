@@ -570,7 +570,7 @@ with tab_people:
     # (близько половини вакансій - "Not Specified"), тому як фільтри їх не показуємо.
     selected_track = selected_level = "All"
     with f_top:
-        top_n = st.slider("Top Skills" if is_en else "Топ навичок", 5, 20, 8)
+        top_n = st.slider("How many skills to show" if is_en else "Скільки навичок показати", 5, 20, 8)
 
     reg_lookup = "All Regions" if selected_region in ["All Regions", "Всі регіони"] else selected_region
     filtered_skills = df_skills_base.copy()
