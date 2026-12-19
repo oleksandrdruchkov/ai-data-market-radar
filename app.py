@@ -191,44 +191,57 @@ html, body, [class*="css"], .stApp {
     margin: 0 auto !important;
 }
 
-/* верхня навігація: одна лінія, липка, напівпрозора */
+/* верхня навігація: темна скляна смуга, як на apple.com; одна лінія, липка */
 [role="tablist"], div[data-baseweb="tab-list"] {
-    position: sticky; top: 0; z-index: 900;
-    gap: 34px !important;
-    padding: 14px 130px 0 0 !important;
-    background: rgba(245,245,247,0.82);
+    position: sticky; top: 10px; z-index: 900; margin-top: 10px;
+    height: 48px; align-items: center; gap: 4px !important;
+    padding: 0 150px 0 16px !important;
+    background: rgba(29,29,31,0.92);
     backdrop-filter: saturate(180%) blur(20px);
     -webkit-backdrop-filter: saturate(180%) blur(20px);
-    border-bottom: 1px solid rgba(0,0,0,0.1);
+    border-radius: 14px; border: none;
     overflow-x: auto; scrollbar-width: none;
+}
+[role="tablist"]::before {
+    content: "Market Radar"; color: #f5f5f7; font-size: 13px; font-weight: 600;
+    letter-spacing: -0.01em; margin-right: 16px; white-space: nowrap;
 }
 [role="tablist"]::-webkit-scrollbar, div[data-baseweb="tab-list"]::-webkit-scrollbar { display: none; }
 [role="tab"] {
-    height: 52px; padding: 0 !important; margin: 0 !important; background: transparent !important;
-    white-space: nowrap;
+    height: 34px; padding: 0 12px !important; margin: 0 !important; border-radius: 8px;
+    background: transparent !important; white-space: nowrap;
 }
 [role="tab"] p, [role="tab"] div, [role="tab"] span {
-    font-size: 1.2rem !important; font-weight: 500 !important;
-    color: #6e6e73 !important; letter-spacing: -0.02em;
+    font-size: 13px !important; font-weight: 400 !important;
+    color: rgba(245,245,247,0.72) !important; letter-spacing: -0.01em;
 }
-[role="tab"]:hover p { color: #1d1d1f !important; }
-[role="tab"][aria-selected="true"] p { color: #1d1d1f !important; font-weight: 600 !important; }
-div[data-baseweb="tab-highlight"] { background-color: #0071e3 !important; height: 3px !important; border-radius: 3px; }
-div[data-baseweb="tab-border"] { display: none; }
+[role="tab"]:hover p { color: #ffffff !important; }
+[role="tab"], [role="tab"][aria-selected="true"] { border-bottom: none !important; box-shadow: none !important; }
+[role="tab"]::after { display: none !important; }
+[role="tab"][aria-selected="true"] { background: rgba(255,255,255,0.14) !important; }
+[role="tab"][aria-selected="true"] p { color: #ffffff !important; font-weight: 500 !important; }
+div[data-baseweb="tab-highlight"], div[data-baseweb="tab-border"], [role="tablist"] [class*="react-aria-Selection"] { display: none !important; }
 [role="tabpanel"] { padding-top: 28px !important; }
 
 /* порожні контейнери зі стилями не займають місця в сітці */
 div[data-testid="stElementContainer"]:has(style), div.element-container:has(style) { display: none !important; }
 
-/* вибір мови: в кінці ряду вкладок */
+/* вибір мови: в кінці ряду вкладок, у тому ж темному стилі */
 .st-key-langbox {
-    position: fixed !important; top: 34px; right: max(28px, calc((100vw - 1180px) / 2 + 28px));
-    width: 92px; z-index: 1000;
+    position: fixed !important; top: 33px; right: max(28px, calc((100vw - 1180px) / 2 + 28px));
+    width: 76px; z-index: 1000;
 }
 .st-key-langbox [data-baseweb="select"] > div {
-    min-height: 38px; border-radius: 980px; border: 1px solid rgba(0,0,0,0.12);
-    background: #ffffff; font-size: 1rem; font-weight: 600;
+    min-height: 34px; border-radius: 980px; border: 1px solid rgba(255,255,255,0.3);
+    background: transparent; font-size: 13px; font-weight: 500;
 }
+.st-key-langbox [data-testid="stSelectbox"] div { background: transparent !important; box-shadow: none !important; border-color: transparent !important; }
+.st-key-langbox [data-testid="stSelectbox"] [data-baseweb="select"], .st-key-langbox [data-testid="stSelectbox"] .react-aria-ComboBox { border: 1px solid rgba(255,255,255,0.3) !important; border-radius: 980px; }
+.st-key-langbox [data-testid="stSelectbox"] div:has(> input), .st-key-langbox [data-testid="stSelectbox"] [data-baseweb="select"] > div { border-radius: 980px; }
+.st-key-langbox svg { color: #f5f5f7 !important; }
+.st-key-langbox svg path:not([fill="none"]) { fill: #f5f5f7 !important; }
+.st-key-langbox svg path[fill="none"] { fill: none !important; }
+.st-key-langbox [data-baseweb="select"] *, .st-key-langbox input { color: #f5f5f7 !important; }
 
 /* картки */
 .market-status-bar {
@@ -256,9 +269,9 @@ h3 { font-size: 1.6rem !important; } h4 { font-size: 1.3rem !important; }
 .stButton > button p { color: #fff !important; }
 @media (max-width: 760px) {
     .block-container { padding: 0 14px 2rem 14px !important; }
-    [role="tablist"] { gap: 22px !important; padding-right: 100px !important; }
-    [role="tab"] p { font-size: 1.05rem !important; }
-    .st-key-langbox { right: 14px; width: 80px; }
+    [role="tablist"] { padding-right: 100px !important; }
+    [role="tablist"]::before { display: none; }
+    .st-key-langbox { right: 22px; width: 70px; }
 }
 </style>
 """, unsafe_allow_html=True)
