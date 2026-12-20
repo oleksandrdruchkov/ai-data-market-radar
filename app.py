@@ -314,12 +314,14 @@ import ui_overview
 # Те саме стосується модулів проєкту, які імпортує сам ui_overview: без їх перечитування нова
 # функція в metrics/people.py давала ImportError до перезапуску застосунку.
 import sys
-for _name in ("metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
+for _name in ("metrics.release_cadence", "metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
               "metrics.waffle", "metrics.eval_view", "metrics.self_action_view", "metrics.temptations_view",
               "metrics.free_models_view"):
     if _name in sys.modules:
         importlib.reload(sys.modules[_name])
 importlib.reload(ui_overview)
+import ui_cadence
+importlib.reload(ui_cadence)
 from ui_overview import show_chart
 
 # Сторінка перевірки записів кола лідерів (вхід через Supabase Auth): ?review=1
@@ -758,6 +760,8 @@ with tab_aut:
     # ==========================================
     st.markdown("<br>", unsafe_allow_html=True)
     ui_overview.render_research(supabase, is_en)
+    st.markdown("<br>", unsafe_allow_html=True)
+    ui_cadence.render_cadence(supabase, is_en)
     st.markdown("<br>", unsafe_allow_html=True)
 
     with st.expander("Detailed series: autonomy horizon and capability index (ECI)" if is_en
