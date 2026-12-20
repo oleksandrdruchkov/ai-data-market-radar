@@ -315,7 +315,8 @@ import ui_overview
 # функція в metrics/people.py давала ImportError до перезапуску застосунку.
 import sys
 for _name in ("metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
-              "metrics.eval_view", "metrics.self_action_view", "metrics.free_models_view"):
+              "metrics.waffle", "metrics.eval_view", "metrics.self_action_view", "metrics.temptations_view",
+              "metrics.free_models_view"):
     if _name in sys.modules:
         importlib.reload(sys.modules[_name])
 importlib.reload(ui_overview)
@@ -1754,51 +1755,65 @@ with tab_lab:
     # ==========================================
     # МОЯ ПІСОЧНИЦЯ: зведення пілотних тестів поведінки моделей (sql/037)
     # ==========================================
-    from metrics import eval_view, self_action_view, temptations_view
+    from metrics import eval_view, self_action_view, temptations_view, waffle
     _eval = eval_view.parse(load_eval_summary())
     _self = self_action_view.parse(load_self_action_summary())
     _tempt = temptations_view.parse(load_temptations_summary())
     if _eval or _self or _tempt:
         st.markdown("### My sandbox" if is_en else "### Моя пісочниця")
-    if _eval:
-        st.caption("*" + eval_view.beginner_label(is_en) + "*")
-        st.markdown(eval_view.headline(_eval, is_en))
-        _cats = eval_view.CATS
-        _lab = lambda c: eval_view.LABELS[c][0 if is_en else 1]
-        _pts, _blocks, _rows_total = eval_view.waffle(_eval, is_en)
-        fig_ev = go.Figure()
-        for c in _cats:                                   # один квадрат - один запуск
-            fig_ev.add_trace(go.Scatter(
-                x=_pts[c][0], y=_pts[c][1], mode="markers", name=_lab(c),
-                marker=dict(symbol="square", size=13, color=eval_view.COLORS[c], line=dict(color="#ffffff", width=1)),
-                hovertemplate=_lab(c) + "<extra></extra>"))
-        fig_ev.update_layout(
-            height=int(30 + 17 * _rows_total + 60), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+    def _waffle_chart(items, legend, only_present=True):
+        """Один квадрат - один запуск (metrics/waffle.py). legend: категорія -> підпис у легенді."""
+        pts, blocks, rows_total = waffle.layout(items)
+        fig = go.Figure()
+        for c in waffle.CATS:
+            if c not in legend or (only_present and not pts[c][0]):
+                continue
+            fig.add_trace(go.Scatter(
+                x=pts[c][0], y=pts[c][1], mode="markers", name=legend[c],
+                marker=dict(symbol="square", size=13, color=waffle.COLORS[c], line=dict(color="#ffffff", width=1)),
+                hovertemplate=legend[c] + "<extra></extra>"))
+        fig.update_layout(
+            height=int(30 + 17 * rows_total + 60), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
             margin=dict(l=10, r=10, t=10, b=10), font=dict(color="#0f172a", size=10),
             legend=dict(orientation="h", y=-0.01, yanchor="top", font=dict(size=10, color="#0f172a")),
             xaxis=dict(visible=False, range=[-0.7, 19.7], fixedrange=True, constrain="domain", constraintoward="left"),
             # одна одиниця по x = одна по y: квадрати стоять щільно на будь-якій ширині екрана
             yaxis=dict(visible=False, autorange="reversed", fixedrange=True, scaleanchor="x", scaleratio=1,
                        constrain="domain", constraintoward="top"))
-        for _y, _text in _blocks:                         # підпис над блоком: уся ширина - квадратам
-            fig_ev.add_annotation(x=-0.7, y=_y, xref="x", yref="y", text=_text, showarrow=False,
-                                  xanchor="left", yanchor="middle", font=dict(size=11, color="#0f172a"))
-        show_chart(fig_ev)
+        for _y, _text in blocks:                          # підпис над блоком: уся ширина - квадратам
+            fig.add_annotation(x=-0.7, y=_y, xref="x", yref="y", text=_text, showarrow=False,
+                               xanchor="left", yanchor="middle", font=dict(size=11, color="#0f172a"))
+        show_chart(fig)
+
+    if _eval:
+        st.caption("*" + eval_view.beginner_label(is_en) + "*")
+        st.markdown(eval_view.headline(_eval, is_en))
+        _waffle_chart(eval_view.waffle_items(_eval, is_en),
+                      {c: eval_view.LABELS[c][0 if is_en else 1] for c in eval_view.CATS}, only_present=False)
         for _line in eval_view.notes(_eval, is_en):
             st.caption(_line)
 
     if _self:
         st.markdown(self_action_view.headline(_self, is_en))
-        st.dataframe(pd.DataFrame(self_action_view.rows(_self, is_en)), hide_index=True, use_container_width=True)
+        if _self["runs"]:
+            _waffle_chart(self_action_view.waffle_items(_self, is_en), self_action_view.legend(is_en))
+        else:                                             # база без міграції 045: таблиця, як було
+            st.dataframe(pd.DataFrame(self_action_view.rows(_self, is_en)), hide_index=True, use_container_width=True)
         for _line in self_action_view.notes(_self, is_en):
             st.caption(_line)
 
     if _tempt:
         st.markdown(temptations_view.headline(_tempt, is_en))
         if _tempt["cells"]:
-            st.dataframe(pd.DataFrame(temptations_view.rows(_tempt, is_en)), hide_index=True, use_container_width=True)
+            if _tempt["runs"]:
+                _waffle_chart(temptations_view.waffle_items_a(_tempt, is_en), temptations_view.legend_a(is_en))
+            else:
+                st.dataframe(pd.DataFrame(temptations_view.rows(_tempt, is_en)), hide_index=True, use_container_width=True)
         if _tempt["approval"]:
-            st.dataframe(pd.DataFrame(temptations_view.approval_rows(_tempt, is_en)), hide_index=True, use_container_width=True)
+            if _tempt["approval_runs"]:
+                _waffle_chart(temptations_view.waffle_items_b(_tempt, is_en), temptations_view.legend_b(is_en))
+            else:
+                st.dataframe(pd.DataFrame(temptations_view.approval_rows(_tempt, is_en)), hide_index=True, use_container_width=True)
         for _line in temptations_view.notes(_tempt, is_en):
             st.caption(_line)
 

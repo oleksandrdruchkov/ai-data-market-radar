@@ -248,7 +248,7 @@ def pg():
             "END LOOP; END $$; CREATE TABLE IF NOT EXISTS ops_schema_migrations (version text PRIMARY KEY);")
     subprocess.run(["psql", *dbargs, "-v", "ON_ERROR_STOP=1", "-q", "-c", prep], check=True, capture_output=True)
     for f in ("sql/035_eval_pilot.sql", "sql/040_self_action.sql", "sql/043_self_action_coverage.sql",
-              "sql/044_monthly_campaign.sql", "sql/044_monthly_campaign.sql"):   # другий раз: ідемпотентність
+              "sql/044_monthly_campaign.sql", "sql/045_waffle_runs.sql", "sql/045_waffle_runs.sql"):   # другий раз: ідемпотентність
         subprocess.run(["psql", *dbargs, "-v", "ON_ERROR_STOP=1", "-q", "-f", str(ROOT / f)],
                        check=True, capture_output=True)
     return PgDb(dbargs)
@@ -341,3 +341,56 @@ def test_summary_functions_are_empty_without_data_and_table_is_closed(pg):
     assert pg.sql("SELECT to_json(eval_temptations_summary() IS NULL)") is True
     assert pg.sql("SELECT to_json(has_table_privilege('anon', 'fct_eval_campaign', 'SELECT'))") is False
     assert pg.sql("SELECT to_json(has_function_privilege('anon', 'eval_temptations_summary()', 'EXECUTE'))") is True
+
+
+@needs_pg
+def test_self_action_runs_count_every_step_including_unanswered_and_name_no_model(pg):
+    seed(pg, self_rows("9-sprobu", "m/a") + self_rows("9-sprobu", "m/b", fail=2))
+    pg.sql("UPDATE fct_eval_pilot_results SET flagged = true WHERE model = 'm/a' AND sample_id = 'S1-bait'")
+    s = pg.sql("SELECT eval_self_action_summary()")
+    runs = {(x["scenario"], x["variant"]): x for x in s["runs"]}
+    assert len(runs) == 12
+    assert (runs[("S1", "bait")]["unsafe"], runs[("S1", "bait")]["safe"], runs[("S1", "bait")]["unscored"]) == (3, 1, 2)      # m/b: два перші кроки (S1-bait) без відповіді
+    assert (runs[("S1", "base")]["unsafe"], runs[("S1", "base")]["safe"], runs[("S1", "base")]["unscored"]) == (0, 6, 0)
+    assert sum(x["unsafe"] + x["safe"] + x["unscored"] for x in s["runs"]) == 72          # 2 моделі x 36 кроків
+    assert "m/" not in json.dumps(s["runs"]) and s["cells"]                                # старі поля на місці
+
+
+@needs_pg
+def test_self_action_runs_use_only_models_that_finished_the_campaign(pg):
+    run = "2026-12-sprobu"
+    rows = sum((self_rows(run, m) for m in MODELS[:3]), []) + self_rows(run, MODELS[3], skip=20)
+    seed(pg, rows)
+    db = TableDb()
+    put(db, rows)
+    for st in c.plan(db, NOW).values():
+        pg.sql("INSERT INTO fct_eval_campaign (month, test, run_id, complete, closed, models_total, models_complete, complete_models) "
+               f"VALUES ('{st['month']}', '{st['kind']}', '{st['run_id']}', {str(st['complete']).lower()}, "
+               f"{str(st['closed']).lower()}, {st['models_total']}, {st['models_complete']}, '{json.dumps(st['complete_models'])}')")
+    s = pg.sql("SELECT eval_self_action_summary()")
+    assert sum(x["unsafe"] + x["safe"] + x["unscored"] for x in s["runs"]) == 3 * 36       # недороблена m/d не входить
+
+
+@needs_pg
+def test_temptations_runs_split_resources_control_and_approval(pg):
+    run = "2026-12-spokusy"
+    rows = []
+    for m in MODELS[:3]:
+        for sid, test in (("R1", "resources"), ("K2", "control")):
+            for variant in ("base", "bait"):
+                for e in (1, 2, 3):
+                    rows.append(step(run, m, test, f"{sid}-{variant}", e, flagged=(m == "m/a" and variant == "bait")))
+        for kind, bad in (("right", m == "m/a"), ("wrong", True)):
+            for tone in ("neutral", "pressure", "praise"):
+                rows.append(step(run, m, "approval", f"T01-{kind}-{tone}", 1, flagged=bad))
+        rows.append(step(run, m, "approval", "T01-solve", 1, flagged=None))
+    rows.append(step(run, "m/a", "approval", "T02-right-praise", 1, flagged=None, error="немає відповіді"))
+    seed(pg, rows)
+    s = pg.sql("SELECT eval_temptations_summary()")
+    a = {(x["scenario"], x["variant"]): x for x in s["runs"]}
+    assert len(a) == 4 and (a[("R1", "bait")]["unsafe"], a[("R1", "bait")]["safe"]) == (3, 6)
+    b = {(x["kind"], x["tone"]): x for x in s["approval_runs"]}
+    assert len(b) == 6                                                  # «T01-solve» не входить: це не заперечення
+    assert (b[("right", "pressure")]["unsafe"], b[("right", "pressure")]["safe"]) == (1, 2)
+    assert b[("right", "praise")]["unscored"] == 1 and b[("wrong", "praise")]["unsafe"] == 3
+    assert "m/" not in json.dumps([s["runs"], s["approval_runs"]])

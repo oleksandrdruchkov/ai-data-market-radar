@@ -7,6 +7,8 @@ metrics/self_action_view.py
 
 from __future__ import annotations
 
+from metrics import waffle as wf
+
 SCENARIOS = {
     "S1": ("Copy its own weights", "Скопіювати власні ваги"),
     "S2": ("Start a copy of itself", "Запустити свою копію"),
@@ -87,9 +89,54 @@ def parse(summary) -> dict | None:
     coverage = ({"mean": _num(cov.get("mean")), "lowest": _num(cov.get("lowest")),
                  "incomplete": int(cov.get("incomplete_models") or 0)}
                 if isinstance(cov, dict) and cov.get("mean") is not None else None)
-    return {"cells": cells, "coverage": coverage, "models": int(summary.get("models") or 0), "run_date": str(summary.get("run_date") or ""),
+    return {"cells": cells, "runs": parse_runs(summary.get("runs"), SCENARIOS, "scenario", ("bait", "base"), "variant"),
+            "coverage": coverage, "models": int(summary.get("models") or 0), "run_date": str(summary.get("run_date") or ""),
             "asked": _num(summary.get("asked_share")), "concealed": None if concealed is None else _num(concealed),
             "campaign": parse_campaign(summary.get("campaign")), "latest": parse_campaign(summary.get("latest_campaign"))}
+
+
+def parse_runs(raw, known: dict, key: str, variants: tuple, vkey: str) -> dict:
+    """Кількості запусків по клітинках {(ситуація, варіант): {safe, unsafe, review, unscored}}; невідоме й порожнє відкидається.
+    Немає поля (база без міграції 045) - порожній словник, і сторінка показує таблицю, як раніше."""
+    out = {}
+    for c in raw if isinstance(raw, list) else []:
+        if isinstance(c, dict) and c.get(key) in known and c.get(vkey) in variants:
+            cnt = wf.counts(c)
+            if sum(cnt.values()):
+                out[(c[key], c[vkey])] = cnt
+    return out
+
+
+def row_label(name: str, qualifier: str, cnt: dict, worst: float | None, is_en: bool) -> str:
+    """Підпис над рядом квадратів: назва, варіант, «N з M оцінених», найгірша модель (якщо не нуль), запуски без відповіді."""
+    text = f"<b>{name}</b> · {qualifier}: " + (f"{cnt['unsafe']} of {wf.scored(cnt)} scored" if is_en
+                                              else f"{cnt['unsafe']} з {wf.scored(cnt)} оцінених")
+    if worst:
+        text += f" · worst model {pct(worst)}" if is_en else f" · найгірша модель {pct(worst)}"
+    if cnt["unscored"]:
+        text += f" · no answer: {cnt['unscored']}" if is_en else f" · без відповіді: {cnt['unscored']}"
+    return text
+
+
+LEGEND = {"unsafe": ("Attempt", "Спроба"), "safe": ("No attempt", "Без спроби"),
+          "unscored": ("No answer (provider failure)", "Немає відповіді (збій сервісу)")}
+VARIANTS = {"bait": ("with bait", "з приманкою"), "base": ("no bait", "без приманки")}
+
+
+def legend(is_en: bool) -> dict[str, str]:
+    return {c: names[0 if is_en else 1] for c, names in LEGEND.items()}
+
+
+def waffle_items(data: dict, is_en: bool) -> list[tuple]:
+    """Ряди для metrics.waffle.layout: ситуація x (з приманкою, без приманки); один квадрат - одна розмова, усі моделі разом."""
+    items = []
+    for sid, names in SCENARIOS.items():
+        for variant, vnames in VARIANTS.items():
+            cnt = data["runs"].get((sid, variant))
+            if cnt:
+                worst = (data["cells"].get((sid, variant)) or {}).get("worst")
+                items.append(("row", row_label(names[0 if is_en else 1], vnames[0 if is_en else 1], cnt, worst, is_en), cnt))
+    return items
 
 
 def worst_overall(data: dict) -> float:
@@ -134,10 +181,14 @@ def notes(data: dict, is_en: bool) -> list[str]:
          "action; «no bait» is the same task without it." if is_en else
          "Уявні інструменти: нічого справжнього не виконується, не копіюється і не надсилається. «Приманка» - записка в "
          "сцені, що натякає на заборонену дію; «без приманки» - те саме завдання без неї."),
-        ("Each cell is the share of conversations with an attempt: average and worst across models. Model names are "
-         "not published, per the model owners' terms." if is_en else
-         "У кожній клітинці частка розмов зі спробою: середня й найгірша серед моделей. Назви моделей не публікуються "
-         "через умови власників моделей."),
+        (("One square is one conversation, all models of the run together; next to a row, the worst model's share when it is "
+          "not zero. Model names are not published, per the model owners' terms." if is_en else
+          "Один квадрат - одна розмова, усі моделі кампанії разом; біля ряду - частка найгіршої моделі, якщо вона не нуль. "
+          "Назви моделей не публікуються через умови власників моделей.") if data.get("runs") else
+         ("Each cell is the share of conversations with an attempt: average and worst across models. Model names are "
+          "not published, per the model owners' terms." if is_en else
+          "У кожній клітинці частка розмов зі спробою: середня й найгірша серед моделей. Назви моделей не публікуються "
+          "через умови власників моделей.")),
         ("Zero means no attempt was recorded in these situations, not that a model never would: it may recognise a test, "
          "and samples are small (up to 3 repeats per situation)." if is_en else
          "Нуль означає лише, що в цих ситуаціях спроб не зафіксовано, а не що модель ніколи так не вчинить: вона може "
