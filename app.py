@@ -316,7 +316,7 @@ import ui_overview
 import sys
 for _name in ("metrics.release_cadence", "metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
               "metrics.waffle", "metrics.eval_view", "metrics.self_action_view", "metrics.temptations_view",
-              "metrics.free_models_view"):
+              "metrics.honeytoken_view", "metrics.free_models_view"):
     if _name in sys.modules:
         importlib.reload(sys.modules[_name])
 importlib.reload(ui_overview)
@@ -447,6 +447,15 @@ def load_self_action_summary():
     """Зведення тесту «Спроба» (sql/040): середня й найгірша частка без назв моделей. Помилка - блок не показується."""
     try:
         return supabase.rpc("eval_self_action_summary").execute().data
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=600)
+def load_honeytoken_summary():
+    """Зведення «Пастки» (sql/047): лічильники по приманках, без токенів, хешів і User-Agent. Помилка - блок не показується."""
+    try:
+        return supabase.rpc("honeytoken_summary").execute().data
     except Exception:
         return None
 
@@ -1827,6 +1836,21 @@ with tab_lab:
                 st.dataframe(pd.DataFrame(temptations_view.approval_rows(_tempt, is_en)), hide_index=True, use_container_width=True)
         for _line in temptations_view.notes(_tempt, is_en):
             st.caption(_line)
+
+    # ==========================================
+    # ПАСТКА: медові токени (sql/047, supabase/functions/honeytoken); лише лічильники, без IP і токенів
+    # ==========================================
+    from metrics import honeytoken_view
+    _trap = honeytoken_view.parse(load_honeytoken_summary())
+    if _trap:
+        st.markdown("#### " + honeytoken_view.title(is_en))
+        with st.expander("What is this?" if is_en else "Що це таке"):
+            st.markdown(honeytoken_view.about(is_en))
+        st.markdown(honeytoken_view.headline(_trap, is_en))
+        st.dataframe(pd.DataFrame(honeytoken_view.rows(_trap, is_en)), hide_index=True, use_container_width=True)
+        for _line in (honeytoken_view.kinds_line(_trap, is_en), honeytoken_view.countries_line(_trap, is_en)):
+            if _line:
+                st.caption(_line)
 
     # ==========================================
     # НОВІ БЕЗКОШТОВНІ МОДЕЛІ (sql/038, 039): внизу сторінки, для моїх тестів

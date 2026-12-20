@@ -175,3 +175,17 @@ RADAR_TEST_PG="-h localhost -p 5432 -U postgres" python -m pytest -q tests   # �
 `pipeline_cron.yml` після збирачів Epoch) з `fct_capability_index`, по місяцях, region `GLOBAL`. Рекорд - модель, що перевищила
 попередній найкращий ECI лабораторії більш ніж на 1 пункт (рішення власника). Застосовується вручну до злиття PR (після 045).
 Нова таблиця не створюється, тому політик доступу немає: сторінка читає наявні `fct_metric_values` і `fct_capability_index`.
+
+
+## 047 - пастка (приманки-honeytokens)
+
+`sql/047_honeytokens.sql` додає закриті таблиці `dim_honeytokens` (приманки: токен, назва, приватна примітка) і `fct_honeytoken_hits`
+(спрацювання: час, метод, країна, тип клієнта, хеш IP). RLS увімкнено, `anon`/`authenticated` прав на таблиці не мають. Запис іде лише
+через `honeytoken_record(...)` (SECURITY DEFINER, `EXECUTE` тільки в `service_role`): невідомі й вимкнені токени ігноруються, повтор
+того самого хеша IP за 10 хвилин не рахується, ліміт 5000 спрацювань на токен за добу. Сторінка читає лише зведення
+`honeytoken_summary()` (лічильники за приманками, типами клієнтів і країнами; без токенів, хешів, User-Agent і приміток).
+Сам IP ніде не зберігається: Edge Function `supabase/functions/honeytoken` рахує з нього хеш із сіллю на місяць
+(`sha256(salt|YYYY-MM|ip)`, 24 hex) і відповідає завжди однаково (404). Розгортання вручну, тільки за словом власника:
+1) застосувати міграцію; 2) `HONEYTOKEN_SALT` як секрет функції; 3) `deploy_edge_function` з `--no-verify-jwt`;
+4) додати приманку: `INSERT INTO dim_honeytokens (token, label, placed_at) VALUES ('<випадкові 16+ символів>', '...', '...')`,
+адреса `https://<project>.supabase.co/functions/v1/honeytoken/<token>`. Приманка ніколи не буває справжнім ключем.
