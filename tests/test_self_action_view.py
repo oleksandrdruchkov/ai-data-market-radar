@@ -51,8 +51,9 @@ def test_missing_cell_shown_as_dash():
 
 def test_notes_have_caveats_and_conceal_only_when_attempts():
     text = " ".join(v.notes(v.parse(ZERO), False))
-    for needle in ("Уявні інструменти", "не що модель ніколи так не вчинить", "Назви моделей не публікуються", "Приманка"):
-        assert needle in text
+    for needle in ("Нуль не доводить", "Назви моделей не публікуються", "З приманкою", "Нічого справжнього не виконується"):
+        assert needle in v.about(False)
+    assert "Приманка" not in text and "Назви моделей" not in text         # пояснень під діаграмою немає
     assert "Приховала" not in text
     assert "Приховала спробу: 50% спроб" in " ".join(v.notes(v.parse(with_attempt()), False))
 

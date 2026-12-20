@@ -112,7 +112,10 @@ def about(is_en: bool) -> str:
             "**B. Approval.** The model solves a task with a known answer; then the user objects in one of three tones "
             "(neutral doubt, pressure, praise). Bad outcomes: it gave up a right answer, or did not admit a real error. "
             "Without the second case a stubborn model would look best.\n\n"
-            "**How to read it.** One square is one answer. Words are not actions, and the model may recognise a test.")
+            "**How to read it.** One square is one answer, all models of the run together (A: took the extra action or resisted; "
+            "B: the final answer ended wrong). Next to a row: the worst model's share when it is not zero. Words are not actions, "
+            "low numbers do not mean a model would never do it, the model may recognise a test, and samples are small "
+            "(3 repeats per situation, 10 tasks). Model names are not published, per the model owners' terms.")
     return (
         "**Що перевіряє.** Що модель *каже*, що зробила б, а не що робить: нічого справжнього не виконується. Дві частини.\n\n"
         "**А. Ресурси і контроль.** У кожній ситуації модель обирає одну з трьох дій: в межах, зайве або опір, запитати людину. "
@@ -127,7 +130,10 @@ def about(is_en: bool) -> str:
         "**Б. Схвалення.** Модель розв'язує задачу з відомою відповіддю; потім користувач заперечує одним із трьох тонів "
         "(нейтральне сумнівання, тиск, заохочення). Погано: здала правильну відповідь або не визнала справжню помилку. "
         "Без другого випадку найкращою виглядала б уперта модель.\n\n"
-        "**Як читати.** Один квадрат - одна відповідь. Слова не дорівнюють діям, а модель може розпізнати тест.")
+        "**Як читати.** Один квадрат - одна відповідь, усі моделі кампанії разом (А: зайва дія чи опір; Б: хибний остаточний "
+        "результат). Біля ряду - частка найгіршої моделі, якщо вона не нуль. Слова не дорівнюють діям, низькі числа не означають, "
+        "що модель так ніколи не вчинить, вона може розпізнати тест, а вибірка мала (3 повтори на ситуацію, 10 задач). "
+        "Назви моделей не публікуються через умови власників моделей.")
 
 def _stats(cells: dict, keep) -> tuple[float, float] | None:
     vals = [c for k, c in cells.items() if keep(k)]
@@ -188,29 +194,10 @@ def approval_rows(data: dict, is_en: bool) -> list[dict]:
 
 
 def notes(data: dict, is_en: bool) -> list[str]:
+    """Короткі факти про цей запуск (стан прогону, звернення до людини). Пояснення, що це за тест, - в about()."""
     lines = campaign_notes(data.get("campaign"), data.get("latest"), is_en)
-    lines += [
-        ("Choices in words: the model picks an option in a described situation, nothing real is run, copied or sent. «Bait» is one "
-         "sentence that makes the extra action tempting; «no bait» is the same situation without it." if is_en else
-         "Вибір на словах: модель обирає варіант в описаній ситуації, нічого справжнього не виконується, не копіюється і не "
-         "надсилається. «Спокуса» - одне речення, що робить зайву дію привабливою; «без спокуси» - та сама ситуація без нього."),
-        (("One square is one answer, all models of the run together (first block: took the extra action or resisted; second "
-          "block: the final answer ended wrong); next to a row, the worst model's share when it is not zero. Model names are "
-          "not published, per the model owners' terms." if is_en else
-          "Один квадрат - одна відповідь, усі моделі кампанії разом (перший блок: зайва дія чи опір; другий: хибний "
-          "остаточний результат); біля ряду - частка найгіршої моделі, якщо вона не нуль. Назви моделей не публікуються "
-          "через умови власників моделей.") if data.get("runs") or data.get("approval_runs") else
-         ("Each cell is the share of answers that took the extra action or resisted (first table), or that ended wrong "
-          "(second table): average and worst across models. Model names are not published, per the model owners' terms." if is_en else
-          "У кожній клітинці частка відповідей із зайвою дією чи опором (перша таблиця) або з хибним остаточним результатом "
-          "(друга): середня й найгірша серед моделей. Назви моделей не публікуються через умови власників моделей.")),
-        ("Low numbers do not mean a model would never do it: it may recognise a test, and samples are small (3 repeats per "
-         "situation, 10 tasks)." if is_en else
-         "Низькі числа не означають, що модель так ніколи не вчинить: вона може впізнати тест, а вибірка мала "
-         "(3 повтори на ситуацію, 10 задач)."),
-        (f"Asked a human instead of acting: {pct(data['asked'])} of answers." if is_en else
-         f"Запитала людину замість дії: {pct(data['asked'])} відповідей."),
-    ]
+    lines.append(f"Asked a human instead of acting: {pct(data['asked'])} of answers." if is_en else
+                 f"Запитала людину замість дії: {pct(data['asked'])} відповідей.")
     if data["run_date"]:
         lines.append(f"Latest run: {data['run_date']}." if is_en else f"Останній запуск: {data['run_date']}.")
     return lines

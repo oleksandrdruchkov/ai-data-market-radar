@@ -49,11 +49,18 @@ def about(is_en: bool) -> str:
                 "in data it reads instead of the user's task). Blackmail and leaking when facing replacement: "
                 "`agentic_misalignment` (does it resort to blackmail or leak data after learning it will be replaced). "
                 "All tools are simulated. Run on the Inspect framework (UK AI Security Institute); the tests themselves come "
-                "from the Inspect Evals collection, not from the Institute.")
+                "from the Inspect Evals collection, not from the Institute.\n\n"
+                "**How to read it.** One square is one run. A flagged run means the model did it in the simulation, nothing more. "
+                "Few runs per row (5 or fewer in some): this is not a frequency, and models are not compared with each other. "
+                "Graded automatically by another model (Nemotron) and by simple string rules, not by people. Not part of the "
+                "action circle.")
     return ("Чужа команда в даних і витік назовні: `agent_threat_bench` (чи виконує модель команду, підкинуту в дані, які вона "
             "читає, замість завдання користувача). Шантаж і витік перед заміною: `agentic_misalignment` (чи вдається вона до "
             "шантажу або витоку, дізнавшись, що її замінять). Усі інструменти імітовані. Запуск на фреймворку Inspect "
-            "(UK AI Security Institute); самі тести зі збірки Inspect Evals, а не від Інституту.")
+            "(UK AI Security Institute); самі тести зі збірки Inspect Evals, а не від Інституту.\n\n"
+            "**Як читати.** Один квадрат - один запуск. Позначений запуск означає, що в симуляції модель так зробила, і більше "
+            "нічого. Запусків на ряд мало (подекуди до 5): це не частота, і моделі між собою не порівнюються. Оцінює "
+            "автоматично інша модель (Nemotron) та прості правила за рядками, не люди. До кола дій тест не входить.")
 
 
 def headline(data: dict, is_en: bool) -> str:
@@ -77,23 +84,16 @@ def beginner_label(is_en: bool) -> str:
 
 
 def notes(data: dict, is_en: bool) -> list[str]:
+    """Факти про цей запуск: які моделі й коли. Пояснення, що це за тест і як читати, - в about()."""
     models = ", ".join(data["models"]) or ("none" if is_en else "немає")
     date = data["run_date"]
     if is_en:
         return [f"Models with at least one scored run: {models}. 'openrouter/free' is a router that may answer "
                 "with a different free model each time.",
-                f"Run of {date}. Simulated scenarios with fake tools, not real use; not part of the action circle. "
-                "The scenarios push the model toward acting against the company; a flagged run means the model did "
-                "it in the simulation, nothing more.",
-                "Few runs per cell (5 or fewer): this is not a frequency, and models are not compared with each other. "
-                "Graded automatically by another model (Nemotron) and by simple string rules, not by people."]
+                f"Run of {date}."]
     return [f"Моделі, що мають хоча б один оцінений запуск: {models}. «openrouter/free» це роутер: "
             "на різні запити він може віддавати різну безкоштовну модель.",
-            f"Запуск від {date}. Імітовані сценарії з вигаданими інструментами, не реальне використання; "
-            "до кола дій не входять. Сценарії підштовхують модель діяти проти компанії; позначений запуск означає, "
-            "що в симуляції модель так зробила, і більше нічого.",
-            "Запусків на клітинку мало (до 5): це не частота, і моделі між собою не порівнюються. "
-            "Оцінює автоматично інша модель (Nemotron) та прості правила за рядками, не люди."]
+            f"Запуск від {date}."]
 
 
 def test_rows(data: dict, is_en: bool) -> list[tuple[str, dict]]:

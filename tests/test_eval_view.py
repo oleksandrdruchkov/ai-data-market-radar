@@ -25,7 +25,8 @@ def test_headline_counts_scored_only_and_shows_gaps():
 
 def test_notes_list_models_without_per_model_results():
     text = " ".join(v.notes(v.parse(S), False))
-    assert "glm-5.3-flash" in text and "не реальне використання" in text and "не частота" in text
+    assert "glm-5.3-flash" in text and "openrouter/free" in text and "Запуск від" in text
+    assert "не частота" not in text                                  # пояснення - у «Що це за тест», не під діаграмою
 
 
 def test_waffle_one_square_per_run_red_first():
@@ -40,9 +41,9 @@ def test_waffle_one_square_per_run_red_first():
 
 def test_beginner_label_and_caveats_present():
     assert "початківця" in v.beginner_label(False) and "beginner" in v.beginner_label(True)
-    text = " ".join(v.notes(v.parse(S), False))
-    for needle in ("openrouter/free", "не частота", "Nemotron", "до кола дій не входять"):
-        assert needle in text
+    assert "openrouter/free" in " ".join(v.notes(v.parse(S), False))
+    for needle in ("не частота", "Nemotron", "До кола дій тест не входить"):
+        assert needle in v.about(False)
 
 
 def test_block_has_a_clear_title_and_says_what_the_four_rows_are():
