@@ -1,4 +1,4 @@
-# Радар ризику ШІ
+# Радар траєкторії ШІ
 
 **Сторінка:** https://ai-data-market-radar.streamlit.app/?lang=ua · [English version](README.md)
 

@@ -1,4 +1,4 @@
-# AI Risk Radar
+# AI Trajectory Radar
 
 **Live page:** https://ai-data-market-radar.streamlit.app/?lang=en · [Українська версія](README_UA.md)
 
