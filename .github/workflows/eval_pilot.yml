@@ -33,8 +33,8 @@ jobs:
           - stepfun-ai/step-5-preview
           - thinkingmachines/inkling-2-small
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -76,8 +76,8 @@ jobs:
           - openrouter:openai/gpt-6-luna
           - groq:openai/gpt-oss-120b
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
