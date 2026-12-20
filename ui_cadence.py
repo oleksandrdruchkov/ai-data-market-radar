@@ -1,10 +1,12 @@
 """
 ui_cadence.py
-Розділ «Як часто лабораторії б'ють власний рекорд» (вкладка «Автономність»).
+Вкладка «Темп релізів»: як часто лабораторії б'ють власний рекорд.
 
 Рекорд: модель, що перевищила найкращий ECI своєї лабораторії більш ніж на 1 пункт (metrics/release_cadence.py).
 Два числа з межами (медіанний інтервал за 6 місяців, у скільки разів на рік скорочуються інтервали), приріст
-найкращого ECI за рік, графік інтервалів і таблиця лабораторій. Лише читання: ряди рахує metrics.release_cadence.
+найкращого ECI за рік, графік з двох панелей (a: інтервали по лабораторіях, b: усі сім разом і медіана за півріччя) і таблиця
+лабораторій. Числа беруться з fct_metric_values; поки там порожньо (збір ще не запускався), рахуються на льоту з тих самих
+моделей тією самою функцією. Лише читання: ряди рахує metrics.release_cadence.
 Прогноз дати наступного рекорду на сторінку навмисно не винесено: його точність на історії невелика (див. документ проєкту).
 """
 
@@ -12,6 +14,7 @@ from __future__ import annotations
 
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 
 from metrics import release_cadence as rc
@@ -45,12 +48,22 @@ def render_cadence(sb, is_en: bool) -> None:
         med = last_value(_fetch(sb, "record_interval_median_6m", cols="period_start,value,denominator,is_estimate"))
         acc = last_value(_fetch(sb, "record_accel", cols="period_start,value,lower_bound,upper_bound,denominator"))
         gain = last_value(_fetch(sb, "frontier_eci_gain_12m", cols="period_start,value"))
-        med_s = _fetch(sb, "record_interval_median_6m", cols="period_start,value")
     except Exception as ex:
         st.caption(f"⚠️ {type(ex).__name__}: {str(ex)[:200]}")
         return
-    if not models or med is None:
-        st.caption(_t(is_en, "No data yet: the daily calculation has not run.", "Даних ще немає: щоденний розрахунок не запускався."))
+    if not models:
+        st.caption(_t(is_en, "No data yet: no models with an ECI score.", "Даних ще немає: немає моделей з оцінкою ECI."))
+        return
+    today = pd.Timestamp.today().date()
+    live = rc.build_rows(models, today) if (med is None or acc is None or gain is None) else []
+    if med is None:
+        med = rc.latest(live, "record_interval_median_6m")
+    if acc is None:
+        acc = rc.latest(live, "record_accel")
+    if gain is None:
+        gain = rc.latest(live, "frontier_eci_gain_12m")
+    if med is None:
+        st.caption(_t(is_en, "Too few records for a typical gap yet.", "Рекордів ще замало для типового інтервалу."))
         return
 
     c1, c2, c3 = st.columns(3)
@@ -74,23 +87,39 @@ def render_cadence(sb, is_en: bool) -> None:
 
     recs = rc.records_by_lab(models)
     ivs = rc.intervals(recs)
-    fig = go.Figure()
+    halves = rc.half_year_medians(ivs, today)
+    days = _t(is_en, "days", "дн")
+    fig = make_subplots(rows=1, cols=2, column_widths=[0.56, 0.44], horizontal_spacing=0.09, subplot_titles=(
+        _t(is_en, "a · each lab: days since its own previous record", "a · кожна лабораторія: днів від її попереднього рекорду"),
+        _t(is_en, "b · all seven labs together", "b · усі сім лабораторій разом")))
     for lab in sorted({i["lab"] for i in ivs}):
-        mine = [i for i in ivs if i["lab"] == lab]
+        mine = sorted((i for i in ivs if i["lab"] == lab), key=lambda i: i["end"])
         fig.add_trace(go.Scatter(
-            x=[i["end"] for i in mine], y=[i["days"] for i in mine], mode="markers", name=lab,
-            marker=dict(size=7, color=LAB_COLORS.get(lab, "#64748b"), opacity=0.75),
-            hovertemplate="%{x|%d.%m.%Y}<br>" + lab + "<br>%{y} " + _t(is_en, "days", "дн") + "<extra></extra>"))
-    if not med_s.empty:
-        fig.add_trace(go.Scatter(x=med_s["period_start"], y=med_s["value"], mode="lines", name=_t(is_en, "median, 6 months", "медіана, 6 місяців"),
-                                 line=dict(color="#0f172a", width=2.5),
-                                 hovertemplate="%{x|%m.%Y}<br>%{y:.0f} " + _t(is_en, "days", "дн") + "<extra></extra>"))
-    fig.update_layout(height=320, margin=dict(l=10, r=10, t=10, b=10), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-                      yaxis=dict(title=_t(is_en, "days between a lab's records", "днів між рекордами лабораторії"), gridcolor="#f1f5f9"),
-                      xaxis=dict(gridcolor="#f1f5f9"), legend=dict(orientation="h", y=-0.15), font=dict(size=11))
+            x=[i["end"] for i in mine], y=[i["days"] for i in mine], mode="lines+markers", name=lab,
+            line=dict(color=LAB_COLORS.get(lab, "#64748b"), width=1.5), marker=dict(size=6),
+            hovertemplate="%{x|%d.%m.%Y}<br>" + lab + "<br>%{y} " + days + "<extra></extra>"), row=1, col=1)
+    fig.add_trace(go.Scatter(
+        x=[i["end"] for i in ivs], y=[i["days"] for i in ivs], mode="markers", name=_t(is_en, "one gap", "один інтервал"),
+        marker=dict(size=5, color="#94a3b8", opacity=0.7),
+        hovertemplate="%{x|%d.%m.%Y}<br>%{y} " + days + "<extra></extra>"), row=1, col=2)
+    if halves:
+        fig.add_trace(go.Scatter(
+            x=[h["mid"] for h in halves], y=[h["median"] for h in halves], mode="lines+markers",
+            name=_t(is_en, "median per half-year", "медіана за півріччя"), line=dict(color="#0f172a", width=3),
+            marker=dict(size=9, symbol="square", color="#0f172a"), customdata=[h["n"] for h in halves],
+            hovertemplate="%{x|%m.%Y}<br>%{y:.0f} " + days + _t(is_en, ", %{customdata} gaps", ", інтервалів: %{customdata}")
+                          + "<extra></extra>"), row=1, col=2)
+    fig.update_layout(height=380, margin=dict(l=10, r=10, t=40, b=10), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+                      legend=dict(orientation="h", y=-0.18), font=dict(size=11))
+    fig.update_yaxes(title_text=_t(is_en, "days", "днів"), gridcolor="#f1f5f9", rangemode="tozero")
+    fig.update_xaxes(gridcolor="#f1f5f9")
+    fig.update_annotations(font=dict(size=12))
     show_chart(fig)
+    st.caption(_t(is_en, "b: median of the gaps that ended in each complete half-year, shown when there are at least "
+                         f"{rc.MIN_INTERVALS['median']} gaps; the unfinished current half-year is not drawn.",
+                  "b: медіана інтервалів, що завершились у повному півріччі; показується, коли їх не менше "
+                  f"{rc.MIN_INTERVALS['median']}; неповне поточне півріччя не малюється."))
 
-    today = pd.Timestamp.today().date()
     rows = rc.lab_waits(models, today)
     if rows:
         table = pd.DataFrame([{

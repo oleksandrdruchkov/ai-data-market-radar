@@ -193,3 +193,9 @@ Edge Function `supabase/functions/honeytoken` відповідає завжди 
 `INSERT INTO dim_honeytokens (token, label, placed_at) VALUES ('<випадкові 16+ символів>', '...', '...')`,
 адреса `https://<project>.supabase.co/functions/v1/honeytoken/<token>`. Приманка ніколи не буває справжнім ключем.
 Переглянути хто стукав (лише власник, через SQL-редактор): `SELECT hit_at, ip, country, ua_kind, ua_raw, path FROM fct_honeytoken_hits ORDER BY hit_at DESC;`
+
+Вкладка «Темп релізів» (`ui_cadence.py`, у `app.py` між «Автономність» і «Дії лідерів»): три числа з межами, графік із двох
+панелей (a: інтервали між рекордами по лабораторіях; b: усі сім разом і медіана за повні піврічча, показується від 8 інтервалів)
+і таблиця лабораторій. Поки в `fct_metric_values` порожньо (збір ще не запускався), числа рахуються на льоту з тих самих моделей
+тією самою функцією `build_rows`. Збір: крок у щоденному `pipeline_cron.yml` і окремий `release_cadence.yml` (щодня 05:40 UTC
+та кнопка Run workflow): `collectors.epoch_horizons`, потім `metrics.release_cadence`; запис ідемпотентний.

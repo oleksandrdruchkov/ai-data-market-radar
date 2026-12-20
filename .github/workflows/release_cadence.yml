@@ -1,0 +1,38 @@
+name: Темп релізів - окремий щоденний розрахунок
+
+# Показники темпу рекордів (metrics/release_cadence.py) входять і в щоденний конвеєр pipeline_cron.yml. Цей файл дає їм
+# окремий запуск: його можна натиснути вручну (Run workflow) без усього конвеєра, а збій інших збирачів його не зачіпає.
+# Спершу береться свіжий ECI з Epoch (collectors.epoch_horizons), потім рахуються чотири показники. Запис ідемпотентний
+# (upsert за метрикою, місяцем і регіоном), тож повторний запуск у ту саму добу нічого не псує.
+on:
+  schedule:
+    - cron: '40 5 * * *'      # щодня, 05:40 UTC, після нічного конвеєра
+  workflow_dispatch:
+
+concurrency:
+  group: release-cadence
+  cancel-in-progress: false
+
+jobs:
+  cadence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: ECI з Epoch
+        run: python -m collectors.epoch_horizons
+      - name: Темп рекордів лабораторій
+        run: python -m metrics.release_cadence
