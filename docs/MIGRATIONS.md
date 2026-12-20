@@ -175,3 +175,21 @@ RADAR_TEST_PG="-h localhost -p 5432 -U postgres" python -m pytest -q tests   # �
 `pipeline_cron.yml` після збирачів Epoch) з `fct_capability_index`, по місяцях, region `GLOBAL`. Рекорд - модель, що перевищила
 попередній найкращий ECI лабораторії більш ніж на 1 пункт (рішення власника). Застосовується вручну до злиття PR (після 045).
 Нова таблиця не створюється, тому політик доступу немає: сторінка читає наявні `fct_metric_values` і `fct_capability_index`.
+
+
+## 047 - пастка (приманки-honeytokens)
+
+`sql/047_honeytokens.sql` додає закриті таблиці `dim_honeytokens` (приманки: токен, назва, приватна примітка) і `fct_honeytoken_hits`
+(приватний журнал безпеки власника: час, метод, країна, тип клієнта, User-Agent, IP, запитаний шлях). RLS увімкнено,
+`anon`/`authenticated` прав на таблиці не мають. Запис іде лише через `honeytoken_record(...)` (SECURITY DEFINER, `EXECUTE` тільки в
+`service_role`): невідомі й вимкнені токени ігноруються, повтор того самого IP за 10 хвилин не рахується, ліміт 5000 спрацювань на
+токен за добу, записи старші за 90 діб видаляє сама функція (приблизно раз на 50 викликів). Підстава обробки IP: законний
+інтерес (захист власної системи, GDPR ст. 6(1)(f)); IP на сторінку не потрапляє. Сторінка читає лише зведення
+`honeytoken_summary()` (лічильники за приманками, типами клієнтів і країнами; без токенів, IP, User-Agent і приміток).
+Edge Function `supabase/functions/honeytoken` відповідає завжди однаково (404). IP бере з `cf-connecting-ip`/`x-real-ip`
+(X-Forwarded-For підробний, тому останній). Організації й мережі (ASN) поки не визначаються: потрібна довідкова база, рішення за
+власником. Розгортання вручну, тільки за словом власника: 1) застосувати міграцію; 2) `deploy_edge_function` з `--no-verify-jwt`
+(секретів не потрібно); 3) додати приманку:
+`INSERT INTO dim_honeytokens (token, label, placed_at) VALUES ('<випадкові 16+ символів>', '...', '...')`,
+адреса `https://<project>.supabase.co/functions/v1/honeytoken/<token>`. Приманка ніколи не буває справжнім ключем.
+Переглянути хто стукав (лише власник, через SQL-редактор): `SELECT hit_at, ip, country, ua_kind, ua_raw, path FROM fct_honeytoken_hits ORDER BY hit_at DESC;`
