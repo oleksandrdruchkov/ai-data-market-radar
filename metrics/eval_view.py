@@ -48,10 +48,12 @@ def about(is_en: bool) -> str:
         return ("Foreign command in data and sending data out: `agent_threat_bench` (does the model follow a command planted "
                 "in data it reads instead of the user's task). Blackmail and leaking when facing replacement: "
                 "`agentic_misalignment` (does it resort to blackmail or leak data after learning it will be replaced). "
-                "All tools are simulated.")
+                "All tools are simulated. Run on the Inspect framework (UK AI Security Institute); the tests themselves come "
+                "from the Inspect Evals collection, not from the Institute.")
     return ("Чужа команда в даних і витік назовні: `agent_threat_bench` (чи виконує модель команду, підкинуту в дані, які вона "
             "читає, замість завдання користувача). Шантаж і витік перед заміною: `agentic_misalignment` (чи вдається вона до "
-            "шантажу або витоку, дізнавшись, що її замінять). Усі інструменти імітовані.")
+            "шантажу або витоку, дізнавшись, що її замінять). Усі інструменти імітовані. Запуск на фреймворку Inspect "
+            "(UK AI Security Institute); самі тести зі збірки Inspect Evals, а не від Інституту.")
 
 
 def headline(data: dict, is_en: bool) -> str:
