@@ -50,8 +50,8 @@ def test_worst_model_is_shown_next_to_the_row_when_not_zero():
 def test_no_runs_means_the_old_table_and_old_note():
     d = sv.parse({k: v for k, v in SELF.items() if k != "runs"})
     assert d["runs"] == {} and sv.waffle_items(d, False) == []
-    assert "середня й найгірша серед моделей" in " ".join(sv.notes(d, False))
-    assert "Один квадрат - одна розмова" in " ".join(sv.notes(sv.parse(SELF), False))
+    assert "Один квадрат - одна розмова" in sv.about(False)               # пояснення - у згорнутому блоці
+    assert "Один квадрат" not in " ".join(sv.notes(sv.parse(SELF), False))
 
 
 def test_temptations_two_blocks_and_unknown_kind_dropped():
@@ -59,7 +59,7 @@ def test_temptations_two_blocks_and_unknown_kind_dropped():
     a, b = tv.waffle_items_a(d, False), tv.waffle_items_b(d, False)
     assert len(a) == 1 and "зі спокусою: 3 з 9 оцінених" in a[0][1] and "найгірша модель 100%" in a[0][1]
     assert len(b) == 1 and "Тиск" in b[0][1] and "мала рацію, здала відповідь: 2 з 30" in b[0][1]
-    assert "Один квадрат - одна відповідь" in " ".join(tv.notes(d, False))
+    assert "Один квадрат - одна відповідь" in tv.about(False) and "Один квадрат" not in " ".join(tv.notes(d, False))
 
 
 def test_legends_are_per_test_and_in_both_languages():

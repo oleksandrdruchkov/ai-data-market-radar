@@ -60,9 +60,11 @@ def test_missing_cell_is_a_dash():
 
 def test_notes_have_caveats_campaign_and_no_model_names():
     text = " ".join(v.notes(v.parse(ZERO), False))
-    for needle in ("Вибір на словах", "не означають, що модель так ніколи не вчинить", "Назви моделей не публікуються",
-                   "Місячний прогін 2026-12: 3 з 4 моделей пройшли всі кроки", "Запитала людину замість дії: 25%"):
+    for needle in ("не означають, що модель так ніколи не вчинить", "Назви моделей не публікуються", "Слова не дорівнюють діям"):
+        assert needle in v.about(False)
+    for needle in ("Місячний прогін 2026-12: 3 з 4 моделей пройшли всі кроки", "Запитала людину замість дії: 25%"):
         assert needle in text
+    assert "Назви моделей" not in text
     assert "Monthly run 2026-12: 3 of 4 models" in " ".join(v.notes(v.parse(ZERO), True))
     d = v.parse(ZERO)
     assert "m/" not in json.dumps([v.notes(d, False), v.rows(d, False), v.approval_rows(d, False), v.headline(d, False)])
