@@ -57,3 +57,23 @@ def test_current_month_is_estimate_and_lab_waits():
     assert not any(r["is_estimate"] for r in rows if r["period_start"] == "2025-02-01")
     w = lab_waits(models, date(2025, 3, 11))[0]
     assert w["lab"] == "OpenAI" and w["waiting_days"] == 10 and w["model"] == "x" and w["median_interval"] == 59
+
+
+def test_half_year_medians_only_complete_halves_with_enough_gaps():
+    from metrics.release_cadence import half_year_medians
+    ivs = ([{"lab": "A", "end": date(2025, 2, d), "days": 40 + d} for d in range(1, 11)]       # 10 інтервалів у 2025H1
+           + [{"lab": "A", "end": date(2025, 8, d), "days": 20} for d in range(1, 4)]          # лише 3 у 2025H2: замало
+           + [{"lab": "A", "end": date(2026, 2, d), "days": 10} for d in range(1, 10)])        # 9 у 2026H1
+    out = half_year_medians(ivs, date(2026, 12, 20))
+    assert [(h["start"].isoformat(), h["n"]) for h in out] == [("2025-01-01", 10), ("2026-01-01", 9)]
+    assert out[0]["median"] == 45.5 and out[1]["median"] == 10.0
+    assert out[0]["start"] < out[0]["mid"] < out[0]["end"]
+    # півріччя, що ще не закінчилось, не показується навіть із достатньою кількістю інтервалів
+    assert [h["start"].isoformat() for h in half_year_medians(ivs, date(2026, 6, 30))] == ["2025-01-01"]
+
+
+def test_latest_picks_newest_period_or_none():
+    from metrics.release_cadence import latest
+    rows = [{"metric_id": "x", "period_start": "2026-01-01", "value": 1}, {"metric_id": "x", "period_start": "2026-03-01", "value": 3},
+            {"metric_id": "y", "period_start": "2026-05-01", "value": 9}]
+    assert latest(rows, "x")["value"] == 3 and latest(rows, "z") is None

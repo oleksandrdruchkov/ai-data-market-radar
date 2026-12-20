@@ -533,9 +533,9 @@ L = {
 }
 
 # Код блоків виконується у файловому порядку, порядок вкладок задано тут.
-tab_over, tab_aut, tab_act, tab_people, tab_money, tab_future, tab_lab = st.tabs(
-    ["Overview", "Autonomy", "Leader actions", "People & jobs", "Money", "Future roles", "Sandbox"] if is_en else
-    ["Огляд", "Автономність", "Дії лідерів", "Люди й праця", "Гроші", "Майбутні ролі", "Пісочниця"])
+tab_over, tab_aut, tab_pace, tab_act, tab_people, tab_money, tab_future, tab_lab = st.tabs(
+    ["Overview", "Autonomy", "Release pace", "Leader actions", "People & jobs", "Money", "Future roles", "Sandbox"] if is_en else
+    ["Огляд", "Автономність", "Темп релізів", "Дії лідерів", "Люди й праця", "Гроші", "Майбутні ролі", "Пісочниця"])
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
@@ -769,8 +769,6 @@ with tab_aut:
     # ==========================================
     st.markdown("<br>", unsafe_allow_html=True)
     ui_overview.render_research(supabase, is_en)
-    st.markdown("<br>", unsafe_allow_html=True)
-    ui_cadence.render_cadence(supabase, is_en)
     st.markdown("<br>", unsafe_allow_html=True)
 
     with st.expander("Detailed series: autonomy horizon and capability index (ECI)" if is_en
@@ -1272,6 +1270,9 @@ with tab_aut:
         * **Межі:** METR $T_{50}$ надійний лише приблизно до 16 годин; вище значення цензуровані. Дані METR більше не оновлюються, тому ряд закінчується на останньому вимірі.
         * **Epoch Capabilities Index (ECI):** складений показник здатності за багатьма бенчмарками, в пунктах індексу, а не в годинах. Він продовжує оновлюватися після того, як ряд METR зупинився, тож показує поточного лідера. Моделі з перекритими довірчими інтервалами не можна впевнено ранжувати.
         """)
+
+with tab_pace:
+    ui_cadence.render_cadence(supabase, is_en)
 
 with tab_act:
     # ==========================================

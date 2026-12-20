@@ -155,6 +155,29 @@ def acceleration(ivs: list[dict], as_of: date) -> tuple[float, float, float, int
     return k, float(lo), float(hi), len(w)
 
 
+def half_year_medians(ivs: list[dict], today: date, min_n: int = MIN_INTERVALS["median"]) -> list[dict]:
+    """Медіана інтервалів, що завершились у півріччі, для ПОВНИХ півріч (неповне поточне не показується) і не менше min_n
+    інтервалів. Для графіка сторінки: x = середина півріччя."""
+    out = []
+    for year in range(SERIES_START.year, today.year + 1):
+        for first_month in (1, 7):
+            start = date(year, first_month, 1)
+            end = date(year, first_month + 5, 30 if first_month == 1 else 31)       # 30 червня / 31 грудня
+            if end >= today:
+                continue                                                           # півріччя ще не закінчилось
+            w = [i["days"] for i in ivs if start <= i["end"] <= end]
+            if len(w) >= min_n:
+                out.append({"start": start, "end": end, "mid": start + (end - start) / 2,
+                            "median": float(np.median(w)), "n": len(w)})
+    return out
+
+
+def latest(rows: list[dict], metric_id: str) -> dict | None:
+    """Останнє за period_start значення показника з build_rows(): запасний розрахунок, поки в базі порожньо."""
+    mine = [r for r in rows if r["metric_id"] == metric_id]
+    return max(mine, key=lambda r: r["period_start"]) if mine else None
+
+
 def frontier(recs: dict[str, list[tuple[date, float, str]]], as_of: date) -> float | None:
     vals = [v for rs in recs.values() for d, v, _ in rs if d <= as_of]
     return max(vals) if vals else None
