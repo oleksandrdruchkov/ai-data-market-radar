@@ -316,7 +316,7 @@ import ui_overview
 import sys
 for _name in ("metrics.release_cadence", "metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
               "metrics.waffle", "metrics.eval_view", "metrics.self_action_view", "metrics.temptations_view",
-              "metrics.honeytoken_view", "metrics.free_models_view"):
+              "metrics.honeytoken_view", "metrics.free_models_view", "metrics.people_hour"):
     if _name in sys.modules:
         importlib.reload(sys.modules[_name])
 importlib.reload(ui_overview)
