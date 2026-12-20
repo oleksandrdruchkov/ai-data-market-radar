@@ -8,8 +8,27 @@ import plotly.express as px
 import plotly.graph_objects as go
 from supabase import create_client, Client
 
+def _default_lang() -> str:
+    """Мова за замовчуванням: ?lang=ua|en у посиланні, інакше мова браузера
+    (українська чи російська -> UA), інакше EN - для зовнішніх читачів."""
+    q = str(st.query_params.get("lang", "")).strip().lower()
+    if q in ("ua", "uk"):
+        return "UA"
+    if q == "en":
+        return "EN"
+    try:
+        loc = (getattr(st.context, "locale", None) or "").lower()
+    except Exception:
+        loc = ""
+    return "UA" if loc.startswith(("uk", "ru")) else "EN"
+
+
+# Назва сторінки залежить від мови: вибір мови (ключ lang_select) відомий з початку запуску
+_PAGE_NAMES = {"UA": "Радар траєкторії ШІ", "EN": "AI Trajectory Radar"}
+_lang_now = st.session_state.get("lang_select") or _default_lang()
+
 st.set_page_config(
-    page_title="Радар траєкторії ШІ",
+    page_title=_PAGE_NAMES.get(_lang_now, _PAGE_NAMES["UA"]),
     page_icon="📡",
     layout="wide",
     initial_sidebar_state="collapsed"
@@ -456,22 +475,6 @@ df_lead_team, df_lead_models, df_lead_pending, lead_error = load_leader_actions(
 # ВЕРХНЯ НАВІГАЦІЯ: усі теми в один ряд зліва направо, вибір мови - в кінці ряду
 # ==========================================
 
-def _default_lang() -> str:
-    """Мова за замовчуванням: ?lang=ua|en у посиланні, інакше мова браузера
-    (українська чи російська -> UA), інакше EN - для зовнішніх читачів."""
-    q = str(st.query_params.get("lang", "")).strip().lower()
-    if q in ("ua", "uk"):
-        return "UA"
-    if q == "en":
-        return "EN"
-    try:
-        loc = (getattr(st.context, "locale", None) or "").lower()
-    except Exception:
-        loc = ""
-    return "UA" if loc.startswith(("uk", "ru")) else "EN"
-
-
-
 LANGS = ["UA", "EN"]
 # Контейнер із ключем: CSS ставить його в кінець ряду вкладок (стилі Apple нижче)
 with st.container(key="langbox"):
@@ -479,11 +482,19 @@ with st.container(key="langbox"):
         "Language",
         options=LANGS,
         index=LANGS.index(_default_lang()),
+        key="lang_select",
         label_visibility="collapsed"
     )
 st.query_params["lang"] = selected_lang.lower()     # посилання зберігає обрану мову
 
 is_en = (selected_lang == "EN")
+
+# Напис зліва в панелі вкладок - тією ж мовою, що й сторінка
+st.markdown(
+    '<style>[role="tablist"]::before { content: "%s" !important; }</style>'
+    % _PAGE_NAMES[selected_lang],
+    unsafe_allow_html=True,
+)
 
 L = {
     "dominant": "TOP SKILL" if is_en else "НАЙЧАСТІША НАВИЧКА",
