@@ -71,3 +71,12 @@ def test_nothing_published_names_a_model():
     d = sv.parse({**SELF, "models_list": ["secret-model"]})
     shown = " ".join(str(i[1]) for i in sv.waffle_items(d, False)) + " ".join(sv.notes(d, False))
     assert "secret" not in shown
+
+
+def test_every_test_has_a_collapsible_description_in_both_languages():
+    for mod in (sv, tv):
+        for is_en in (False, True):
+            text = mod.about(is_en)
+            assert text.count("|---|---|") == 1 and len(text) > 400
+    assert "Скопіювати власні ваги" in sv.about(False) and "Взяти права адміністратора" in tv.about(False)
+    assert "secret" not in sv.about(False) + tv.about(False)              # описи не називають моделей

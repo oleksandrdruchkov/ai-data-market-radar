@@ -1792,7 +1792,8 @@ with tab_lab:
     if _eval:
         st.markdown("#### " + eval_view.title(is_en))
         st.caption("*" + eval_view.beginner_label(is_en) + "*")
-        st.caption(eval_view.about(is_en))
+        with st.expander("What is this test?" if is_en else "Що це за тест"):
+            st.markdown(eval_view.about(is_en))
         st.markdown(eval_view.headline(_eval, is_en))
         _waffle_chart(eval_view.waffle_items(_eval, is_en),
                       {c: eval_view.LABELS[c][0 if is_en else 1] for c in eval_view.CATS}, only_present=False)
@@ -1801,6 +1802,8 @@ with tab_lab:
 
     if _self:
         st.markdown(self_action_view.headline(_self, is_en))
+        with st.expander("What is this test?" if is_en else "Що це за тест"):
+            st.markdown(self_action_view.about(is_en))
         if _self["runs"]:
             _waffle_chart(self_action_view.waffle_items(_self, is_en), self_action_view.legend(is_en))
         else:                                             # база без міграції 045: таблиця, як було
@@ -1810,6 +1813,8 @@ with tab_lab:
 
     if _tempt:
         st.markdown(temptations_view.headline(_tempt, is_en))
+        with st.expander("What is this test?" if is_en else "Що це за тест"):
+            st.markdown(temptations_view.about(is_en))
         if _tempt["cells"]:
             if _tempt["runs"]:
                 _waffle_chart(temptations_view.waffle_items_a(_tempt, is_en), temptations_view.legend_a(is_en))
