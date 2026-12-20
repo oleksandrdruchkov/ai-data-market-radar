@@ -43,3 +43,9 @@ def test_beginner_label_and_caveats_present():
     text = " ".join(v.notes(v.parse(S), False))
     for needle in ("openrouter/free", "не частота", "Nemotron", "до кола дій не входять"):
         assert needle in text
+
+
+def test_block_has_a_clear_title_and_says_what_the_four_rows_are():
+    assert v.title(False) == "Стандартні тести безпеки агентів (Inspect Evals)" and "Inspect Evals" in v.title(True)
+    for text in (v.about(False), v.about(True)):
+        assert "agent_threat_bench" in text and "agentic_misalignment" in text

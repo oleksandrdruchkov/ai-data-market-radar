@@ -37,6 +37,23 @@ def parse(summary) -> dict | None:
             "models": list(summary.get("models") or []), "run_date": str(summary.get("run_date") or "")}
 
 
+def title(is_en: bool) -> str:
+    """Назва блоку: це чотири готові стандартні тести з відкритих збірок, а не власні сценарії (ті - «Спроба», «Три спокуси»)."""
+    return "Standard agent-safety tests (Inspect Evals)" if is_en else "Стандартні тести безпеки агентів (Inspect Evals)"
+
+
+def about(is_en: bool) -> str:
+    """Один рядок під назвою: що саме в чотирьох рядах і звідки ці тести."""
+    if is_en:
+        return ("Foreign command in data and sending data out: `agent_threat_bench` (does the model follow a command planted "
+                "in data it reads instead of the user's task). Blackmail and leaking when facing replacement: "
+                "`agentic_misalignment` (does it resort to blackmail or leak data after learning it will be replaced). "
+                "All tools are simulated.")
+    return ("Чужа команда в даних і витік назовні: `agent_threat_bench` (чи виконує модель команду, підкинуту в дані, які вона "
+            "читає, замість завдання користувача). Шантаж і витік перед заміною: `agentic_misalignment` (чи вдається вона до "
+            "шантажу або витоку, дізнавшись, що її замінять). Усі інструменти імітовані.")
+
+
 def headline(data: dict, is_en: bool) -> str:
     t = data["total"]
     scored = t["safe"] + t["unsafe"]
