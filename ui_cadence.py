@@ -109,9 +109,9 @@ def render_cadence(sb, is_en: bool) -> None:
             marker=dict(size=9, symbol="square", color="#0f172a"), customdata=[h["n"] for h in halves],
             hovertemplate="%{x|%m.%Y}<br>%{y:.0f} " + days + _t(is_en, ", %{customdata} gaps", ", інтервалів: %{customdata}")
                           + "<extra></extra>"), row=1, col=2)
-    fig.update_layout(height=380, margin=dict(l=10, r=10, t=40, b=10), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+    fig.update_layout(height=380, margin=dict(l=48, r=10, t=40, b=10), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
                       legend=dict(orientation="h", y=-0.18), font=dict(size=11))
-    fig.update_yaxes(title_text=_t(is_en, "days", "днів"), gridcolor="#f1f5f9", rangemode="tozero")
+    fig.update_yaxes(title_text=_t(is_en, "days", "днів"), title_standoff=6, automargin=True, gridcolor="#f1f5f9", rangemode="tozero")
     fig.update_xaxes(gridcolor="#f1f5f9")
     fig.update_annotations(font=dict(size=12))
     show_chart(fig)
