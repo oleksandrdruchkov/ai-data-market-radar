@@ -2,7 +2,7 @@
 metrics/honeytoken_view.py
 Блок «Пастка» у «Моїй пісочниці»: медові токени (sql/047, Edge Function supabase/functions/honeytoken). Приманка - адреса, яку
 кладуть у фальшивий файл; коли хтось її відкриває, спрацювання записується. На сторінку йдуть лише лічильники: по приманках,
-типи клієнтів і топ країн. Токенів, хешів, User-Agent і IP тут немає (персональні дані, GDPR). Приманок немає - немає блоку.
+типи клієнтів і топ країн. Токенів, User-Agent і IP тут немає: вони лише в закритому журналі власника (персональні дані, GDPR). Приманок немає - немає блоку.
 """
 
 from __future__ import annotations
@@ -88,8 +88,9 @@ def about(is_en: bool) -> str:
             "**What it is.** A honeytoken is a decoy that looks like something worth stealing (here: an address in a fake `.env` or an "
             "old commit) and has no real use. Nobody who works with the project needs it, so any visit means someone was scanning "
             "or digging through the files.\n\n"
-            "**What is recorded.** Time, request method, client type, country by network, a salted hash of the IP (the IP itself is "
-            "never stored; the salt changes monthly) and a trimmed User-Agent. This page shows only counters.\n\n"
+            "**What is recorded.** Time, request method, client type, country by network, IP, a trimmed User-Agent and the "
+            "requested path. They go into a private security log that only the owner can read, kept 90 days. This page shows only "
+            "counters: no IPs, no User-Agents.\n\n"
             "**How to read it.** Most hits are bots that scrape public repositories for keys, not a person aiming at this project. "
             "The decoy only signals; it does not stop anything. The answer to every visitor is the same, so a visitor cannot tell "
             "whether it hit a decoy.")
@@ -97,8 +98,9 @@ def about(is_en: bool) -> str:
         "**Що це.** Медовий токен - приманка, схожа на те, що варто вкрасти (тут: адреса у фальшивому `.env` чи старому коміті), "
         "але без жодного справжнього призначення. Нікому, хто працює з проєктом, вона не потрібна, тож будь-яке звернення означає, "
         "що хтось сканував або перебирав файли.\n\n"
-        "**Що записується.** Час, метод запиту, тип клієнта, країна за мережею, солений хеш IP (сам IP не зберігається; сіль "
-        "змінюється щомісяця) і обрізаний User-Agent. На сторінці лише лічильники.\n\n"
+        "**Що записується.** Час, метод запиту, тип клієнта, країна за мережею, IP, обрізаний User-Agent і запитаний шлях. Усе "
+        "це лежить у закритому журналі безпеки, який бачить лише власник, і зберігається 90 діб. На сторінці лише лічильники: "
+        "без IP і без User-Agent.\n\n"
         "**Як читати.** Більшість спрацювань - боти, що збирають ключі з публічних репозиторіїв, а не людина, яка цілиться саме в цей "
         "проєкт. Приманка лише сигналить і нічого не зупиняє. Усім відвідувачам відповідь однакова, тож відвідувач не дізнається, "
         "що натрапив на приманку.")

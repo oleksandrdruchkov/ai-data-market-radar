@@ -2,15 +2,15 @@
 //
 // Деплой: з ВИМКНЕНОЮ перевіркою JWT (приманку відкриває хто завгодно):
 //   supabase functions deploy honeytoken --no-verify-jwt
-// Секрети: HONEYTOKEN_SALT (випадковий рядок для хешування IP). SUPABASE_URL і SUPABASE_SERVICE_ROLE_KEY Supabase додає сам.
+// Секретів не потрібно: SUPABASE_URL і SUPABASE_SERVICE_ROLE_KEY Supabase додає сам.
 //
 // Принципи:
 //  - відповідь ЗАВЖДИ однакова (404 {"error":"not found"}), знаний токен чи ні: зловмисник не дізнається, що влучив;
-//  - сам IP нікуди не пишеться: лише солоний хеш (сіль + місяць + IP), тож повʼязати відвідувача між місяцями не можна;
+//  - IP пишеться в закриту таблицю (журнал безпеки власника), на сторінку не потрапляє; строк зберігання 90 діб (sql/047);
 //  - сервісний ключ вміє лише викликати honeytoken_record(); невідомі токени функція ігнорує;
 //  - помилка запису не змінює відповіді й нічого не друкує про токен.
 
-export type Env = { url: string; key: string; salt: string };
+export type Env = { url: string; key: string };
 
 const NOT_FOUND = () =>
   new Response(JSON.stringify({ error: "not found" }), {
@@ -38,20 +38,13 @@ export function uaKind(ua: string | null): string {
   return "other";
 }
 
-/** Перший IP із ланцюжка X-Forwarded-For, інакше cf-connecting-ip. */
+/** IP клієнта. cf-connecting-ip і x-real-ip ставить інфраструктура; X-Forwarded-For може підробити сам відвідувач, тому він останній. */
 export function clientIp(h: Headers): string {
-  const xff = (h.get("x-forwarded-for") ?? "").split(",")[0].trim();
-  return xff || (h.get("cf-connecting-ip") ?? "").trim();
+  const direct = (h.get("cf-connecting-ip") ?? h.get("x-real-ip") ?? "").trim();
+  return direct || (h.get("x-forwarded-for") ?? "").split(",")[0].trim();
 }
 
-export async function ipHash(ip: string, salt: string, now: Date): Promise<string | null> {
-  if (!ip || !salt) return null;                                 // без солі й IP не хешуємо: краще не мати хеша, ніж слабкий
-  const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}|${month}|${ip}`));
-  return Array.from(new Uint8Array(buf)).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-export async function handle(req: Request, env: Env, now: Date = new Date()): Promise<Response> {
+export async function handle(req: Request, env: Env): Promise<Response> {
   const token = tokenFrom(new URL(req.url));
   if (token && env.url && env.key) {
     try {
@@ -61,7 +54,8 @@ export async function handle(req: Request, env: Env, now: Date = new Date()): Pr
         p_country: (req.headers.get("cf-ipcountry") ?? "").slice(0, 2) || null,
         p_ua_kind: uaKind(req.headers.get("user-agent")),
         p_ua_raw: req.headers.get("user-agent"),
-        p_ip_hash: await ipHash(clientIp(req.headers), env.salt, now),
+        p_ip: clientIp(req.headers) || null,
+        p_path: new URL(req.url).pathname,
       };
       await fetch(`${env.url}/rest/v1/rpc/honeytoken_record`, {
         method: "POST",
@@ -80,6 +74,6 @@ if (typeof Deno !== "undefined") {
   // @ts-ignore
   Deno.serve((req: Request) =>
     // @ts-ignore
-    handle(req, { url: Deno.env.get("SUPABASE_URL") ?? "", key: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", salt: Deno.env.get("HONEYTOKEN_SALT") ?? "" })
+    handle(req, { url: Deno.env.get("SUPABASE_URL") ?? "", key: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "" })
   );
 }

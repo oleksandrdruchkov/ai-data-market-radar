@@ -33,8 +33,8 @@ def pg():
     return db
 
 
-def rec(pg, token=TOK, ip_hash="h1", kind="curl", country="nl", ua="curl/8", method="GET"):
-    return pg.sql(f"SELECT to_json(honeytoken_record('{token}', '{method}', '{country}', '{kind}', '{ua}', '{ip_hash}'))")
+def rec(pg, token=TOK, ip="203.0.113.1", kind="curl", country="nl", ua="curl/8", method="GET", path="/f/x"):
+    return pg.sql(f"SELECT to_json(honeytoken_record('{token}', '{method}', '{country}', '{kind}', '{ua}', '{ip}', '{path}'))")
 
 
 @needs_pg
@@ -42,44 +42,55 @@ def test_record_ignores_unknown_and_inactive_tokens_and_repeats(pg):
     assert rec(pg) is True
     assert rec(pg, token="unknown_token_0123456789") is False
     assert rec(pg) is False                                          # той самий хеш за 10 хвилин
-    assert rec(pg, ip_hash="h2") is True
+    assert rec(pg, ip="203.0.113.2") is True
     pg.sql(f"UPDATE dim_honeytokens SET active = false WHERE token = '{TOK2}'")
-    assert rec(pg, token=TOK2, ip_hash="h3") is False
+    assert rec(pg, token=TOK2, ip="203.0.113.3") is False
     assert pg.sql("SELECT to_json(count(*)) FROM fct_honeytoken_hits") == 2
 
 
 @needs_pg
 def test_record_normalises_country_and_kind_and_never_stores_more_than_asked(pg):
-    rec(pg, kind="weird", country="n/a", ua="x" * 500, ip_hash="h1")
+    rec(pg, kind="weird", country="n/a", ua="x" * 500, ip="2001:db8::1")
     row = pg.sql("SELECT to_json(t) FROM (SELECT country, ua_kind, length(ua_raw) AS ua_len FROM fct_honeytoken_hits) t")
     assert row == {"country": None, "ua_kind": "other", "ua_len": 160}
-    cols = pg.sql("SELECT to_json(array_agg(column_name::text)) FROM information_schema.columns WHERE table_name = 'fct_honeytoken_hits'")
-    assert not any("ip" == c or c.endswith("_ip") for c in cols) and "ip_hash" in cols      # сирого IP у таблиці немає
+    assert pg.sql("SELECT to_json(ip) FROM fct_honeytoken_hits") == "2001:db8::1"
+
+
+@needs_pg
+def test_garbage_ip_is_not_stored_and_old_rows_are_purged(pg):
+    assert rec(pg, ip="not-an-ip; DROP TABLE x") is True
+    assert pg.sql("SELECT to_json(ip) FROM fct_honeytoken_hits") is None
+    pg.sql(f"INSERT INTO fct_honeytoken_hits (token, ua_kind, hit_at) VALUES ('{TOK}', 'other', now() - interval '91 days')")
+    for i in range(400):                                             # purge запускається випадково, ~2% викликів
+        rec(pg, ip=f"198.51.100.{i % 250}", path=f"/p{i}")
+        if pg.sql("SELECT to_json(count(*)) FROM fct_honeytoken_hits WHERE hit_at < now() - interval '90 days'") == 0:
+            break
+    assert pg.sql("SELECT to_json(count(*)) FROM fct_honeytoken_hits WHERE hit_at < now() - interval '90 days'") == 0
 
 
 @needs_pg
 def test_daily_cap_protects_the_table(pg):
-    pg.sql(f"INSERT INTO fct_honeytoken_hits (token, ua_kind, ip_hash) SELECT '{TOK}', 'other', 'f' || g FROM generate_series(1, 5000) g")
-    assert rec(pg, ip_hash="fresh") is False
+    pg.sql(f"INSERT INTO fct_honeytoken_hits (token, ua_kind, ip) SELECT '{TOK}', 'other', '10.0.' || (g / 250) || '.' || (g % 250) FROM generate_series(1, 5000) g")
+    assert rec(pg, ip="192.0.2.77") is False
 
 
 @needs_pg
 def test_summary_has_counters_only_and_closed_tables_stay_closed(pg):
-    rec(pg, ip_hash="h1", kind="curl", country="nl")
-    rec(pg, ip_hash="h2", kind="scanner", country="us", ua="zgrab")
-    rec(pg, token=TOK2, ip_hash="h3", kind="curl", country="nl")
+    rec(pg, ip="203.0.113.1", kind="curl", country="nl")
+    rec(pg, ip="203.0.113.2", kind="scanner", country="us", ua="zgrab")
+    rec(pg, token=TOK2, ip="203.0.113.3", kind="curl", country="nl")
     s = pg.sql("SELECT honeytoken_summary()")
     assert {b["label"]: b["hits"] for b in s["baits"]} == {"Фальшивий .env": 2, "Старий коміт": 1}
     assert [b["label"] for b in s["baits"]] == sorted(b["label"] for b in s["baits"])       # однаковий час створення -> за назвою
     assert {k["kind"]: k["n"] for k in s["kinds"]} == {"curl": 2, "scanner": 1}
     assert s["countries"][0] == {"country": "NL", "n": 2}
     text = json.dumps(s)
-    for secret in (TOK, TOK2, "h1", "h2", "zgrab", "private note"):
+    for secret in (TOK, TOK2, "203.0.113", "zgrab", "private note"):
         assert secret not in text                                    # ні токенів, ні хешів, ні User-Agent, ні приватних приміток
     for table in ("dim_honeytokens", "fct_honeytoken_hits"):
         assert pg.sql(f"SELECT to_json(has_table_privilege('anon', '{table}', 'SELECT'))") is False
-    assert pg.sql("SELECT to_json(has_function_privilege('anon', 'honeytoken_record(text,text,text,text,text,text)', 'EXECUTE'))") is False
-    assert pg.sql("SELECT to_json(has_function_privilege('service_role', 'honeytoken_record(text,text,text,text,text,text)', 'EXECUTE'))") is True
+    assert pg.sql("SELECT to_json(has_function_privilege('anon', 'honeytoken_record(text,text,text,text,text,text,text)', 'EXECUTE'))") is False
+    assert pg.sql("SELECT to_json(has_function_privilege('service_role', 'honeytoken_record(text,text,text,text,text,text,text)', 'EXECUTE'))") is True
     assert pg.sql("SELECT to_json(has_function_privilege('anon', 'honeytoken_summary()', 'EXECUTE'))") is True
 
 
@@ -90,17 +101,18 @@ def test_summary_is_null_without_active_baits(pg):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="потрібен Node 22+ (--experimental-strip-types)")
-def test_edge_function_answers_the_same_hides_ip_and_survives_failures():
+def test_edge_function_answers_the_same_takes_trusted_ip_and_survives_failures():
     out = subprocess.run(["node", "--experimental-strip-types", "--no-warnings", str(ROOT / "tests/honeytoken_edge_check.mjs")],
                          capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     lines = [json.loads(x) for x in out.stdout.strip().splitlines()]
-    hit, unknown, failed, hashes, kinds, tokens = lines
+    hit, unknown, failed, ips, kinds, tokens = lines
     assert hit["status"] == 404 and hit["body"] == unknown["body"] == failed["body"] == {"error": "not found"}
     assert hit["n"] == 1 and hit["p"]["p_ua_kind"] == "curl" and hit["p"]["p_country"] == "NL" and hit["auth"] == "Bearer K"
-    assert hit["raw_ip_leaked"] is False and hit["rpc"].endswith("/rest/v1/rpc/honeytoken_record")
+    assert hit["p"]["p_ip"] == "203.0.113.9" and hit["p"]["p_path"].endswith(TOK)           # не підроблений X-Forwarded-For
+    assert hit["rpc"].endswith("/rest/v1/rpc/honeytoken_record")
     assert unknown["n"] == 0 and failed["status"] == 404                    # короткий токен не пишеться; збій запису непомітний
-    assert hashes == {"same_month": True, "next_month_differs": True, "len": 24, "nosalt": None}
+    assert ips == {"cf": "1.1.1.1", "real": "2.2.2.2", "xff": "3.3.3.3", "none": ""}
     assert kinds == ["none", "curl", "python", "go", "browser", "scanner", "node", "other"]
     assert tokens == [TOK, None, TOK]
 
@@ -135,6 +147,6 @@ def test_view_headline_rows_and_lines_in_both_languages():
 def test_about_explains_privacy_and_that_decoy_only_signals():
     for is_en in (False, True):
         text = v.about(is_en)
-        assert len(text) > 400 and ("GDPR" not in text)                 # пояснення для людей, без юридичного жаргону
-    assert "сам IP не зберігається" in v.about(False) and "never stored" in v.about(True)
+        assert len(text) > 400 and "GDPR" not in text                 # пояснення для людей, без юридичного жаргону
+    assert "лише власник" in v.about(False) and "private security log" in v.about(True) and "90" in v.about(False)
     assert "нічого не зупиняє" in v.about(False)

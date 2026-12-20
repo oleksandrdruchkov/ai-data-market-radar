@@ -3,12 +3,13 @@
 -- «Пастка»: медові токени. Приманка - випадковий шлях (адреса, яку кладуть у фальшивий .env чи старий коміт); коли
 -- хтось її відкриває, Edge Function `honeytoken` записує спрацювання. Сторінка бачить лише лічильники.
 -- 1) dim_honeytokens: приманки (токен, публічна назва, приватна примітка, де покладено). Закрита таблиця.
--- 2) fct_honeytoken_hits: спрацювання. IP НЕ зберігається, лише солоний хеш (сіль міняється щомісяця, робить Edge
---    Function), країна, тип клієнта й обрізаний User-Agent. Закрита таблиця: це персональні дані за GDPR.
+-- 2) fct_honeytoken_hits: спрацювання. Приватний журнал безпеки власника: IP (щоб знати, хто лізе), країна, тип
+--    клієнта, User-Agent, запитаний шлях. Закрита таблиця (персональні дані за GDPR, законний інтерес: захист
+--    власної системи). Строк зберігання 90 діб: старі записи видаляє сама honeytoken_record() (раз на ~50 викликів).
 -- 3) honeytoken_record(): запис спрацювання. Лише service_role (його має Edge Function). Невідомі токени не пишуться;
---    повтор того самого хеша за 10 хвилин ігнорується; не більше 5000 записів на токен за добу (захист від засмічення).
+--    повтор того самого IP за 10 хвилин ігнорується; не більше 5000 записів на токен за добу (захист від засмічення).
 -- 4) honeytoken_summary(): публічне зведення для сторінки: лічильники по приманках, типи клієнтів і країни. Без
---    токенів, без хешів, без User-Agent. NULL, якщо активних приманок немає.
+--    токенів, без IP, без User-Agent. NULL, якщо активних приманок немає.
 -- Ідемпотентно.
 -- =====================================================================
 BEGIN;
@@ -30,9 +31,11 @@ CREATE TABLE IF NOT EXISTS fct_honeytoken_hits (
     country     text,                                        -- двобуквений код, якщо відомий
     ua_kind     text        NOT NULL DEFAULT 'other',        -- browser | curl | python | go | node | scanner | none | other
     ua_raw      text,                                        -- обрізаний (160), лише для власника
-    ip_hash     text                                         -- солоний хеш; сам IP ніколи не пишеться
+    ip          text,                                        -- лише для власника; на сторінку не потрапляє
+    path        text                                         -- запитаний шлях (обрізаний), лише для власника
 );
 CREATE INDEX IF NOT EXISTS fct_honeytoken_hits_token_time ON fct_honeytoken_hits (token, hit_at DESC);
+CREATE INDEX IF NOT EXISTS fct_honeytoken_hits_time ON fct_honeytoken_hits (hit_at);
 
 ALTER TABLE dim_honeytokens    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fct_honeytoken_hits ENABLE ROW LEVEL SECURITY;
@@ -54,7 +57,7 @@ END $$;
 -- Запис спрацювання (викликає лише Edge Function з ключем service_role)
 -- ---------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION honeytoken_record(p_token text, p_method text, p_country text, p_ua_kind text,
-                                             p_ua_raw text, p_ip_hash text)
+                                             p_ua_raw text, p_ip text, p_path text)
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -63,32 +66,41 @@ AS $$
 DECLARE
     kind text := CASE WHEN p_ua_kind IN ('browser', 'curl', 'python', 'go', 'node', 'scanner', 'none') THEN p_ua_kind ELSE 'other' END;
     country text := CASE WHEN p_country ~ '^[A-Za-z]{2}$' THEN upper(p_country) ELSE NULL END;
+    ipv text;
 BEGIN
+    BEGIN
+        ipv := host(p_ip::inet);                              -- лише справжня IP-адреса; сміття не пишемо
+    EXCEPTION WHEN others THEN
+        ipv := NULL;
+    END;
     IF p_token IS NULL OR NOT EXISTS (SELECT 1 FROM dim_honeytokens WHERE token = p_token AND active) THEN
         RETURN false;                                         -- невідомий чи вимкнений токен не пишемо
     END IF;
-    IF p_ip_hash IS NOT NULL AND EXISTS (
+    IF random() < 0.02 THEN
+        DELETE FROM fct_honeytoken_hits WHERE hit_at < now() - interval '90 days';   -- строк зберігання
+    END IF;
+    IF ipv IS NOT NULL AND EXISTS (
         SELECT 1 FROM fct_honeytoken_hits
-         WHERE token = p_token AND ip_hash = p_ip_hash AND hit_at > now() - interval '10 minutes') THEN
+         WHERE token = p_token AND ip = ipv AND hit_at > now() - interval '10 minutes') THEN
         RETURN false;                                         -- той самий відвідувач щойно був
     END IF;
     IF (SELECT count(*) FROM fct_honeytoken_hits WHERE token = p_token AND hit_at > now() - interval '1 day') >= 5000 THEN
         RETURN false;                                         -- не даємо засмітити таблицю
     END IF;
-    INSERT INTO fct_honeytoken_hits (token, method, country, ua_kind, ua_raw, ip_hash)
-    VALUES (p_token, left(p_method, 10), country, kind, left(p_ua_raw, 160), left(p_ip_hash, 64));
+    INSERT INTO fct_honeytoken_hits (token, method, country, ua_kind, ua_raw, ip, path)
+    VALUES (p_token, left(p_method, 10), country, kind, left(p_ua_raw, 160), ipv, left(p_path, 200));
     RETURN true;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION honeytoken_record(text, text, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION honeytoken_record(text, text, text, text, text, text, text) FROM PUBLIC;
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-        REVOKE ALL ON FUNCTION honeytoken_record(text, text, text, text, text, text) FROM anon, authenticated;
+        REVOKE ALL ON FUNCTION honeytoken_record(text, text, text, text, text, text, text) FROM anon, authenticated;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        GRANT EXECUTE ON FUNCTION honeytoken_record(text, text, text, text, text, text) TO service_role;
+        GRANT EXECUTE ON FUNCTION honeytoken_record(text, text, text, text, text, text, text) TO service_role;
     END IF;
 END $$;
 
