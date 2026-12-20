@@ -10,14 +10,15 @@ collectors/fred_series.py
   indeed_softdev_postings IHLIDX{CC}TPSOFTDEVE  вакансії розробників, індекс  (US, GB, DE)
   indeed_total_postings   IHLIDX{CC}            усі вакансії, індекс          (US, GB, DE)
 
-Джерело - публічний CSV FRED (fredgraph.csv), ключ API не потрібен.
+Джерело - офіційний API FRED (series/observations), якщо задано змінну FRED_API_KEY.
+Без ключа - публічний CSV (fredgraph.csv); з GitHub Actions він часто віддає 403.
 Порожні значення FRED («.» у вихідні та свята) пропускаються, а не заповнюються.
 
 Ліцензії: ряди ICE BofA і Moody's (спреди) мають обмеження на передрук - на публічному табло
 показувати похідний бал індексу, а не сирі значення. Indeed: вказувати
 «Indeed Hiring Lab via FRED».
 
-Змінні: FRED_INDEED_REGIONS="US,GB,DE"   METRIC_BACKFILL_START="2019-01-01"
+Змінні: FRED_API_KEY   FRED_INDEED_REGIONS="US,GB,DE"   METRIC_BACKFILL_START="2019-01-01"
 Запуск: python -m collectors.fred_series
 """
 
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import io
 import csv
+import json
 import os
 from datetime import date
 
@@ -32,6 +34,7 @@ from core.http import get_with_retry
 from collectors._metric_series import MetricSeriesCollector, SeriesResult
 
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+FRED_API = "https://api.stlouisfed.org/fred/series/observations"
 HEADERS = {"User-Agent": "MarketRadarBot/2.0 (+https://github.com/oleksandrdruchkov/ai-data-market-radar)"}
 
 # (metric_id, region, FRED series id)
@@ -75,6 +78,22 @@ def parse_fred_csv(text: str, series_id: str) -> list[tuple[date, float]]:
     return points
 
 
+def parse_fred_api_json(text: str, series_id: str) -> list[tuple[date, float]]:
+    """Чиста функція. Відповідь series/observations (file_type=json); «.» пропускаються.
+    Помилка API ({"error_code":..., "error_message":...}) і порожній ряд - помилка."""
+    data = json.loads(text)
+    if "observations" not in data:
+        raise ValueError(f"{series_id}: відповідь API без observations: {str(data)[:160]!r}")
+    points = []
+    for o in data["observations"]:
+        raw = str(o.get("value", "")).strip()
+        if raw in ("", "."):
+            continue
+        points.append((date.fromisoformat(o["date"][:10]), float(raw)))
+    points.sort()
+    return points
+
+
 class FredSeries(MetricSeriesCollector):
     source = "fred_series"
     collector_version = "1"
@@ -85,6 +104,13 @@ class FredSeries(MetricSeriesCollector):
         return FIXED + indeed_series(regions)
 
     def download(self, series_id: str, since: date) -> str:
+        key = os.getenv("FRED_API_KEY", "").strip()
+        if key:
+            resp = get_with_retry(FRED_API, params={"series_id": series_id, "api_key": key,
+                                                    "file_type": "json",
+                                                    "observation_start": since.isoformat()},
+                                  headers=HEADERS, timeout=60)
+            return resp.text
         resp = get_with_retry(FRED_CSV, params={"id": series_id, "cosd": since.isoformat()},
                               headers=HEADERS, timeout=60)
         return resp.text
@@ -95,7 +121,9 @@ class FredSeries(MetricSeriesCollector):
             res = SeriesResult(metric_id=metric_id, region=region)
             try:
                 since = self.since(metric_id, region)
-                pts = parse_fred_csv(self.download(sid, since), sid)
+                text = self.download(sid, since)
+                parse = parse_fred_api_json if os.getenv("FRED_API_KEY", "").strip() else parse_fred_csv
+                pts = parse(text, sid)
                 res.points = [(d, v) for d, v in pts if d >= since]
                 if not res.points:
                     res.error = f"{sid}: немає значень з {since}"

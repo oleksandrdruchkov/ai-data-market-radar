@@ -107,6 +107,8 @@ jobs:
 
       - name: Bubble - FRED (спреди, ставки, вакансії Indeed)
         if: ${{ !cancelled() }}
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python -m collectors.fred_series
 
       - name: People - Indeed AI Tracker (частка вакансій з ШІ)
