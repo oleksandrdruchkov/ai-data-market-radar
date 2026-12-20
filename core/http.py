@@ -28,7 +28,7 @@ DEFAULT_PAUSES = (5, 15)          # секунди між спробами: 1 ->
 _SECRET_PARAMS = re.compile(
     r"((?:app_id|app_key|api_key|apikey|key|token|access_token|secret)=)[^&\s'\"]+", re.IGNORECASE)
 # змінні середовища з ключами - їхні значення вирізаються, де б не трапились у тексті
-_SECRET_ENV = ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "GEMINI_API_KEY", "SUPABASE_KEY")
+_SECRET_ENV = ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "GEMINI_API_KEY", "SUPABASE_KEY", "FRED_API_KEY")
 
 
 def redact(text: str | None) -> str | None:

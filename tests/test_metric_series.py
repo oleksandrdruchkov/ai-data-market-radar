@@ -160,3 +160,16 @@ def test_migration_metadata(db):
     assert ("fred_baa10y", "US", "BAA10Y") in fred_series.FIXED
     src = {r["source"] for r in db.select("ops_sources")}
     assert {"fred_series", "adzuna_counts"} <= src
+
+
+def test_parse_fred_api_json_skips_gaps_and_rejects_errors():
+    ok = '{"observations":[{"date":"2026-11-02","value":"4.10"},{"date":"2026-11-01","value":"."},{"date":"2026-11-03","value":"4.12"}]}'
+    assert fred_series.parse_fred_api_json(ok, "DGS10") == [(date(2026, 11, 2), 4.10), (date(2026, 11, 3), 4.12)]
+    with pytest.raises(ValueError):
+        fred_series.parse_fred_api_json('{"error_code":400,"error_message":"Bad Request"}', "DGS10")
+
+
+def test_fred_api_key_is_redacted_from_errors():
+    from core.http import redact
+    url = "https://api.stlouisfed.org/fred/series/observations?series_id=DGS10&api_key=0123456789abcdef0123456789abcdef&file_type=json"
+    assert "0123456789abcdef" not in redact(f"403 Client Error: Forbidden for url: {url}")
