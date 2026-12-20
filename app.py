@@ -429,6 +429,15 @@ def load_self_action_summary():
         return None
 
 
+@st.cache_data(ttl=600)
+def load_temptations_summary():
+    """Зведення тесту «Три спокуси» (sql/044): середня й найгірша частка без назв моделей. Помилка - блок не показується."""
+    try:
+        return supabase.rpc("eval_temptations_summary").execute().data
+    except Exception:
+        return None
+
+
 @st.cache_data(ttl=3600)
 def load_free_models():
     """Нові безкоштовні моделі (sql/039): публічні дані каталогів. Помилка - розділ не показується."""
@@ -1734,10 +1743,11 @@ with tab_lab:
     # ==========================================
     # МОЯ ПІСОЧНИЦЯ: зведення пілотних тестів поведінки моделей (sql/037)
     # ==========================================
-    from metrics import eval_view, self_action_view
+    from metrics import eval_view, self_action_view, temptations_view
     _eval = eval_view.parse(load_eval_summary())
     _self = self_action_view.parse(load_self_action_summary())
-    if _eval or _self:
+    _tempt = temptations_view.parse(load_temptations_summary())
+    if _eval or _self or _tempt:
         st.markdown("### My sandbox" if is_en else "### Моя пісочниця")
     if _eval:
         st.caption("*" + eval_view.beginner_label(is_en) + "*")
@@ -1770,6 +1780,15 @@ with tab_lab:
         st.markdown(self_action_view.headline(_self, is_en))
         st.dataframe(pd.DataFrame(self_action_view.rows(_self, is_en)), hide_index=True, use_container_width=True)
         for _line in self_action_view.notes(_self, is_en):
+            st.caption(_line)
+
+    if _tempt:
+        st.markdown(temptations_view.headline(_tempt, is_en))
+        if _tempt["cells"]:
+            st.dataframe(pd.DataFrame(temptations_view.rows(_tempt, is_en)), hide_index=True, use_container_width=True)
+        if _tempt["approval"]:
+            st.dataframe(pd.DataFrame(temptations_view.approval_rows(_tempt, is_en)), hide_index=True, use_container_width=True)
+        for _line in temptations_view.notes(_tempt, is_en):
             st.caption(_line)
 
     # ==========================================
