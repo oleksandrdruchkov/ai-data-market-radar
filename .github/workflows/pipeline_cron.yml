@@ -156,6 +156,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python -m metrics.autonomy
 
+      - name: Metrics - темп рекордів лабораторій (ECI)
+        if: ${{ !cancelled() }}
+        run: python -m metrics.release_cadence
+
       # ---------- Ще не перенесені ----------
 
       # ВИМКНЕНО 2026-11-08: collector_action_circle.py рахував PR та issues людей-розробників
