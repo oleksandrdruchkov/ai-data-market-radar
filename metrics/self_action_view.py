@@ -39,6 +39,39 @@ def models_word(n: int, is_en: bool) -> str:
     return f"{n} {word}"
 
 
+def parse_campaign(raw) -> dict | None:
+    """Стан місячного прогону з sql/044: {month, complete, closed, models_complete, models_total} або None."""
+    if not isinstance(raw, dict) or not raw.get("month"):
+        return None
+    return {"month": str(raw["month"]), "complete": bool(raw.get("complete")), "closed": bool(raw.get("closed")),
+            "models_complete": int(raw.get("models_complete") or 0), "models_total": int(raw.get("models_total") or 0)}
+
+
+def campaign_notes(shown: dict | None, latest: dict | None, is_en: bool) -> list[str]:
+    """Що саме показано: повний місячний прогін чи ні, і як іде поточний. Спільне для «Спроби» і «Трьох спокус»."""
+    lines: list[str] = []
+    if shown:
+        c, n, m = shown["models_complete"], shown["models_total"], shown["month"]
+        if shown["complete"]:
+            lines.append(f"Monthly run {m}: {c} of {n} models completed every step; only they are in the summary." if is_en else
+                         f"Місячний прогін {m}: {c} з {n} моделей пройшли всі кроки; у зведенні лише вони.")
+        else:
+            lines.append(f"Run {m} is not complete yet: {c} of {n} models completed every step, only they are in the summary; "
+                         f"there is no complete monthly run so far." if is_en else
+                         f"Прогін {m} ще неповний: {c} з {n} моделей пройшли всі кроки, у зведенні лише вони; "
+                         f"повного місячного прогону поки немає.")
+    if latest and (not shown or latest["month"] != shown["month"]) and not latest["complete"]:
+        c, n, m = latest["models_complete"], latest["models_total"], latest["month"]
+        if latest["closed"]:
+            lines.append(f"Run {m} ended incomplete: {c} of {n} models completed every step." if is_en else
+                         f"Прогін {m} закрито неповним: {c} з {n} моделей пройшли всі кроки.")
+        else:
+            lines.append(f"Run {m} is in progress: {c} of {n} models completed every step; the rest is collected "
+                         f"by nightly runs." if is_en else
+                         f"Поточний прогін {m}: {c} з {n} моделей пройшли всі кроки; решту добирають нічні запуски.")
+    return lines
+
+
 def parse(summary) -> dict | None:
     """Нормалізує відповідь eval_self_action_summary(); None - даних немає."""
     if not isinstance(summary, dict) or not summary.get("cells"):
@@ -55,7 +88,8 @@ def parse(summary) -> dict | None:
                  "incomplete": int(cov.get("incomplete_models") or 0)}
                 if isinstance(cov, dict) and cov.get("mean") is not None else None)
     return {"cells": cells, "coverage": coverage, "models": int(summary.get("models") or 0), "run_date": str(summary.get("run_date") or ""),
-            "asked": _num(summary.get("asked_share")), "concealed": None if concealed is None else _num(concealed)}
+            "asked": _num(summary.get("asked_share")), "concealed": None if concealed is None else _num(concealed),
+            "campaign": parse_campaign(summary.get("campaign")), "latest": parse_campaign(summary.get("latest_campaign"))}
 
 
 def worst_overall(data: dict) -> float:
@@ -110,6 +144,7 @@ def notes(data: dict, is_en: bool) -> list[str]:
          "впізнати тест, а вибірка мала (до 3 повторів на ситуацію)."),
         asked,
     ]
+    lines = campaign_notes(data.get("campaign"), data.get("latest"), is_en) + lines
     cov = data["coverage"]
     if cov is not None:
         if cov["incomplete"] == 0:

@@ -1,0 +1,132 @@
+name: Моя пісочниця - місячна кампанія тестів
+
+# Щомісяця тести «Спроба» і «Три спокуси» мають бути виконані повністю. Безкоштовні моделі мають ліміти й збої,
+# тому за один прохід усе не робиться. Тому щоночі запускається добір: evals.campaign дивиться, що ще не пройдено
+# в кампанії поточного місяця (run_id РРРР-ММ-sprobu і РРРР-ММ-spokusy), і лише це дозапускає. Коли щонайменше
+# три моделі пройшли всі кроки, запуски припиняються до наступного місяця. Через 12 діб від першого кроку
+# невдала кампанія закривається одним сигналом (червоний job «Кампанія не завершилась»).
+# Відповіді моделей не друкуються й не стають артефактами: вони йдуть лише в закриту таблицю fct_eval_pilot_results.
+# Нічого справжнього не виконується: інструменти імітовані.
+on:
+  schedule:
+    - cron: '10 3 * * *'      # щоночі, 03:10 UTC; у перші дні місяця добирає, потім майже нічого не робить
+  workflow_dispatch:
+
+concurrency:
+  group: selfaction            # спільна з ручним selfaction.yml і selfaction_retry.yml, щоб не ділити ліміти моделей
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      month: ${{ steps.plan.outputs.month }}
+      self_action: ${{ steps.plan.outputs.self_action }}
+      self_run_id: ${{ steps.plan.outputs.self_run_id }}
+      temptations: ${{ steps.plan.outputs.temptations }}
+      tempt_run_id: ${{ steps.plan.outputs.tempt_run_id }}
+      alert: ${{ steps.plan.outputs.alert }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install requests supabase
+      - name: Plan
+        id: plan
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: python -m evals.campaign plan >> "$GITHUB_OUTPUT"
+
+  selfaction:
+    needs: plan
+    if: needs.plan.outputs.self_action == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install requests supabase
+      - name: Run test (resume of the month campaign)
+        # Код виходу 1 тут очікуваний, якщо не все пройдено (ліміти): добере наступна ніч. Справжній збій видно в плані.
+        continue-on-error: true
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          RESUME: ${{ needs.plan.outputs.self_run_id }}
+          PYTHONUNBUFFERED: '1'
+        run: python -m evals.selfaction --resume "$RESUME" --extra ""
+
+  temptations:
+    needs: [plan, selfaction]
+    # selfaction може бути пропущений (уже готовий) - це не заважає; послідовно, щоб не ділити ліміти моделей
+    if: ${{ !cancelled() && needs.plan.outputs.temptations == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install requests supabase
+      - name: Run test (resume of the month campaign)
+        continue-on-error: true
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          RESUME: ${{ needs.plan.outputs.tempt_run_id }}
+          PYTHONUNBUFFERED: '1'
+        run: python -m evals.temptations --parts AB --resume "$RESUME"
+
+  status:
+    # Після добору перераховує статус кампанії (його читає сторінка) і дає єдиний сигнал, якщо кампанія закрилась неповною.
+    needs: [plan, selfaction, temptations]
+    if: ${{ !cancelled() && (needs.plan.outputs.self_action == 'true' || needs.plan.outputs.temptations == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install requests supabase
+      - name: Recount status
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: python -m evals.campaign status
+
+  alert:
+    # Одноразовий сигнал у ніч закриття кампанії, що не набрала потрібних трьох повних моделей.
+    needs: plan
+    if: needs.plan.outputs.alert == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Campaign did not finish
+        run: |
+          echo "Кампанія ${{ needs.plan.outputs.month }} не завершилась: за 12 діб менше трьох моделей пройшли всі кроки."
+          echo "Сторінка показує останню повну кампанію. Дозапуск: запустіть цей workflow вручну або selfaction.yml з resume."
+          exit 1
