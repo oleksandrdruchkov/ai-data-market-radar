@@ -1790,7 +1790,9 @@ with tab_lab:
         show_chart(fig)
 
     if _eval:
+        st.markdown("#### " + eval_view.title(is_en))
         st.caption("*" + eval_view.beginner_label(is_en) + "*")
+        st.caption(eval_view.about(is_en))
         st.markdown(eval_view.headline(_eval, is_en))
         _waffle_chart(eval_view.waffle_items(_eval, is_en),
                       {c: eval_view.LABELS[c][0 if is_en else 1] for c in eval_view.CATS}, only_present=False)
