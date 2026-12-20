@@ -30,6 +30,7 @@ import streamlit as st
 
 from collectors.arxiv_counts import DIRECTIONS, GROUPS
 from metrics.people import people_growth
+from metrics.people_hour import line as people_hour_line
 
 BASE_MONTH = pd.Timestamp("2023-12-01")
 BASE_QUARTER_END = pd.Timestamp("2023-12-31")
@@ -365,6 +366,18 @@ def render_growth(sb, is_en: bool) -> None:
                        f"{aut['a']:.2f} + {aut['b']:.4f} × ECI (R² {aut['r2']:.2f}, {aut['n']} міс.), смуга ±2σ. "
                        f"Джерела: METR через Epoch AI, Epoch ECI (CC BY 4.0).")
         st.markdown(_t(is_en, head_en + tail_en, head_ua + tail_ua))
+        if not new_set.empty:                                    # останній ВИМІРЯНИЙ T50
+            lr = new_set.iloc[-1]
+            ph = people_hour_line(lr["value_hours"], lr.get("ci_low"), lr.get("ci_high"),
+                                  str(lr.get("model_name") or ""), f"{new_set.index[-1]:%m.%Y}", False, is_en)
+        elif aut["estimate"]:                                    # інакше остання оцінка за ECI
+            em = max(aut["estimate"])
+            ph = people_hour_line(aut["estimate"][em][0], aut["estimate"][em][1], aut["estimate"][em][2],
+                                  "", f"{em:%m.%Y}", True, is_en)
+        else:
+            ph = ""
+        if ph:
+            st.markdown(ph)
     with c2:
         by_country = ", ".join(f"{r} ×{v:.1f}" for r, v in sorted(people["latest"].items(), key=lambda kv: -kv[1]))
         n_reg = len(people["regions"])
