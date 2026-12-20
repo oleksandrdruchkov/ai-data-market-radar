@@ -9,7 +9,7 @@ import plotly.graph_objects as go
 from supabase import create_client, Client
 
 st.set_page_config(
-    page_title="Market & AI Radar",
+    page_title="Радар траєкторії ШІ",
     page_icon="📡",
     layout="wide",
     initial_sidebar_state="collapsed"
@@ -203,7 +203,7 @@ html, body, [class*="css"], .stApp {
     overflow-x: auto; scrollbar-width: none;
 }
 [role="tablist"]::before {
-    content: "Market Radar"; color: #f5f5f7; font-size: 13px; font-weight: 600;
+    content: "Радар траєкторії ШІ"; color: #f5f5f7; font-size: 13px; font-weight: 600;
     letter-spacing: -0.01em; margin-right: 16px; white-space: nowrap;
 }
 [role="tablist"]::-webkit-scrollbar, div[data-baseweb="tab-list"]::-webkit-scrollbar { display: none; }
