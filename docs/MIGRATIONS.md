@@ -199,3 +199,8 @@ Edge Function `supabase/functions/honeytoken` відповідає завжди 
 і таблиця лабораторій. Поки в `fct_metric_values` порожньо (збір ще не запускався), числа рахуються на льоту з тих самих моделей
 тією самою функцією `build_rows`. Збір: крок у щоденному `pipeline_cron.yml` і окремий `release_cadence.yml` (щодня 05:40 UTC
 та кнопка Run workflow): `collectors.epoch_horizons`, потім `metrics.release_cadence`; запис ідемпотентний.
+
+## 048 - нейтральна назва приманки
+
+`sql/048_honeytoken_label.sql` перейменовує приманку «Фальшивий .env» на `Bait #1`: публічна назва не має казати, що це пастка.
+Змінюється лише `dim_honeytokens.label`. Застосовується вручну, за словом власника (після 047).

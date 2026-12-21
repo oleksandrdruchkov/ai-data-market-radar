@@ -19,6 +19,18 @@ def test_parse_openrouter_free_only():
     assert rows[1]["supports_tools"] is None   # поле не дане - невідомо, а не «немає»
 
 
+def test_parse_openrouter_skips_zero_token_price_with_other_charges():
+    zero = {"prompt": "0", "completion": "0"}
+    payload = {"data": [
+        {"id": "google/lyria-4", "pricing": dict(zero, request="0.1"),
+         "architecture": {"output_modalities": ["text", "audio"]}},
+        {"id": "x/per-request", "pricing": dict(zero, request="0.04")},
+        {"id": "x/audio-out", "pricing": zero, "architecture": {"output_modalities": ["audio"]}},
+        {"id": "x/text", "pricing": dict(zero, request="0"), "architecture": {"output_modalities": ["text"]}},
+    ]}
+    assert [r["model_id"] for r in fm.parse_openrouter(payload)] == ["x/text"]
+
+
 def test_parse_openai_list_marks_free_tier():
     rows = fm.parse_openai_list({"data": [{"id": "openai/gpt-oss-120b", "context_window": 131072}, {"object": "x"}]}, "groq")
     assert rows == [{"source": "groq", "model_id": "openai/gpt-oss-120b", "name": "openai/gpt-oss-120b",
