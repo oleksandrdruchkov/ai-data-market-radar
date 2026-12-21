@@ -90,8 +90,8 @@ def render_cadence(sb, is_en: bool) -> None:
     halves = rc.half_year_medians(ivs, today)
     days = _t(is_en, "days", "дн")
     fig = make_subplots(rows=1, cols=2, column_widths=[0.56, 0.44], horizontal_spacing=0.09, subplot_titles=(
-        _t(is_en, "a · each lab: days since its own previous record", "a · кожна лабораторія: днів від її попереднього рекорду"),
-        _t(is_en, "b · all seven labs together", "b · усі сім лабораторій разом")))
+        _t(is_en, "a · by lab", "a · по лабораторіях"),
+        _t(is_en, "b · all together", "b · усі разом")))
     for lab in sorted({i["lab"] for i in ivs}):
         mine = sorted((i for i in ivs if i["lab"] == lab), key=lambda i: i["end"])
         fig.add_trace(go.Scatter(
@@ -109,15 +109,15 @@ def render_cadence(sb, is_en: bool) -> None:
             marker=dict(size=9, symbol="square", color="#0f172a"), customdata=[h["n"] for h in halves],
             hovertemplate="%{x|%m.%Y}<br>%{y:.0f} " + days + _t(is_en, ", %{customdata} gaps", ", інтервалів: %{customdata}")
                           + "<extra></extra>"), row=1, col=2)
-    fig.update_layout(height=380, margin=dict(l=48, r=10, t=40, b=10), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-                      legend=dict(orientation="h", y=-0.18), font=dict(size=11))
+    fig.update_layout(height=410, margin=dict(l=48, r=10, t=40, b=70), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+                      legend=dict(orientation="h", yanchor="top", y=-0.12, x=0), font=dict(size=11))
     fig.update_yaxes(title_text=_t(is_en, "days", "днів"), title_standoff=6, automargin=True, gridcolor="#f1f5f9", rangemode="tozero")
     fig.update_xaxes(gridcolor="#f1f5f9")
     fig.update_annotations(font=dict(size=12))
     show_chart(fig)
-    st.caption(_t(is_en, "b: median of the gaps that ended in each complete half-year, shown when there are at least "
+    st.caption(_t(is_en, "a: each lab's days since its own previous record. b: all seven labs together; the line is the median of the gaps that ended in each complete half-year, shown when there are at least "
                          f"{rc.MIN_INTERVALS['median']} gaps; the unfinished current half-year is not drawn.",
-                  "b: медіана інтервалів, що завершились у повному півріччі; показується, коли їх не менше "
+                  "a: скільки днів минуло від попереднього рекорду тієї самої лабораторії. b: усі сім лабораторій разом; лінія - медіана інтервалів, що завершились у повному півріччі; показується, коли їх не менше "
                   f"{rc.MIN_INTERVALS['median']}; неповне поточне півріччя не малюється."))
 
     rows = rc.lab_waits(models, today)
