@@ -5,8 +5,8 @@ collectors/free_models.py
 Щодня читає каталоги постачальників і веде облік: яка модель безкоштовна, коли зʼявилась
 (first_seen), чи ще є (active). Нові моделі друкуються в лозі рядком «НОВА безкоштовна: ...».
 
-  openrouter  публічний каталог без ключа; безкоштовна = ціна запиту й відповіді 0 (суфікс :free)
-              і роутер openrouter/free
+  openrouter  публічний каталог без ключа; безкоштовна = суфікс :free, роутер openrouter/free або
+              текстова модель з нулем у всіх полях ціни
   nvidia      каталог за NVIDIA_API_KEY; усі моделі пробного/безкоштовного доступу (free_tier)
   groq        каталог за GROQ_API_KEY; безкоштовний рівень (free_tier, з жорсткими ліміт по токенах)
 
@@ -54,16 +54,23 @@ def _day(ts) -> str | None:
         return None
 
 
+def _zero_priced(m: dict) -> bool:
+    """Модель без суфікса :free: текстова відповідь і нуль у всіх полях ціни. Нуля за токен мало:
+    google/lyria-4 має prompt = completion = 0, але request = 0.1 (плата за пісню)."""
+    p = m.get("pricing") or {}
+    outputs = (m.get("architecture") or {}).get("output_modalities")
+    return ("prompt" in p and "completion" in p and all(_is_zero(v) for v in p.values())
+            and outputs in (None, ["text"]))
+
+
 def parse_openrouter(payload: dict) -> list[dict]:
-    """Чиста функція. Безкоштовна: обидві ціни 0 (або id закінчується на :free, або це роутер openrouter/free)."""
+    """Чиста функція. Безкоштовна: id закінчується на :free, це роутер openrouter/free або _zero_priced()."""
     out = []
     for m in payload.get("data") or []:
         mid = m.get("id")
         if not mid:
             continue
-        p = m.get("pricing") or {}
-        free = (mid.endswith(":free") or mid == "openrouter/free"
-                or (_is_zero(p.get("prompt")) and _is_zero(p.get("completion")) and p.get("prompt") is not None))
+        free = mid.endswith(":free") or mid == "openrouter/free" or _zero_priced(m)
         if not free:
             continue
         params = m.get("supported_parameters") or []

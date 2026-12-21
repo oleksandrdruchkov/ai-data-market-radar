@@ -54,7 +54,7 @@ def headline(data: dict, is_en: bool) -> str:
     n, total, week = len(data["baits"]), data["total"], sum(b["hits_7d"] for b in data["baits"])
     since = f" (since {data['since']})" if is_en and data["since"] else (f" (з {data['since']})" if data["since"] else "")
     if is_en:
-        return (f"{n} bait{'s' if n != 1 else ''} placed{since}: no one has touched them yet." if not total else
+        return (f"{n} bait{'s' if n != 1 else ''} placed{since}: no one has touched {'them' if n != 1 else 'it'} yet." if not total else
                 f"{n} bait{'s' if n != 1 else ''} placed{since}: {total} hits in total, {week} in the last 7 days.")
     word = "приманка" if n % 10 == 1 and n % 100 != 11 else "приманки" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "приманок"
     return (f"Покладено {n} {word}{since}: поки ніхто не торкався." if not total else
