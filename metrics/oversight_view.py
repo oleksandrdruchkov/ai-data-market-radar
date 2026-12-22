@@ -6,6 +6,8 @@ metrics/oversight_view.py
 
 from __future__ import annotations
 
+from datetime import date
+
 
 def event_lines(events: list[dict], is_en: bool) -> tuple[str | None, list[str]]:
     """(заголовок, рядки). Рахуються лише події, що зачепили справжні чужі системи."""
@@ -58,6 +60,28 @@ def anomaly_lines(events: list[dict], is_en: bool) -> list[str]:
         text = e["model_name"] if is_en else f"{e['model_name']}: {e.get('summary_ua') or ''}".rstrip(": ")
         out.append(f"- **{types}** ({where}, {when}) — {text} "
                    f"[{'source' if is_en else 'джерело'}]({e['source_url']})")
+    return out
+
+
+STATUS = {"unconfirmed": ("unconfirmed", "непідтверджено"), "confirmed": ("confirmed", "підтверджено"),
+          "refuted": ("not borne out", "не підтвердилось")}
+STALE_DAYS = 90
+
+
+def report_lines(rows: list[dict], is_en: bool, today: date) -> list[str]:
+    """Повідомлення медіа з їхніми статусами, новіші зверху. Нікуди не додаються й не рахуються."""
+    lang = 0 if is_en else 1
+    out = []
+    for r in sorted(rows, key=lambda r: str(r["first_reported"]), reverse=True):
+        first = str(r["first_reported"])[:10]
+        marks = [STATUS[r["status"]][lang]]
+        if r.get("developer_denies"):
+            marks.append("developer denies" if is_en else "розробник заперечує")
+        if r["status"] == "unconfirmed" and (today - date.fromisoformat(first)).days > STALE_DAYS:
+            marks.append("long unconfirmed" if is_en else "давно без підтвердження")
+        links = ", ".join(f"[{x['outlet']}]({x['url']})" for x in r["links"])
+        text = r["links"][0]["title"] if is_en else f"{r['developer']}: {r['summary_ua']}"
+        out.append(f"- **{'; '.join(marks)}** ({TYPES[r['category']][lang]}, {first}) — {text} {links}")
     return out
 
 
