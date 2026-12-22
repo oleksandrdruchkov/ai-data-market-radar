@@ -434,6 +434,15 @@ def load_oversight():
 
 
 @st.cache_data(ttl=600)
+def load_incident_reports():
+    """Повідомлення медіа про аномалії (sql/050). Помилка - блок не показується."""
+    try:
+        return supabase.table("fct_incident_reports").select("*").execute().data
+    except Exception:
+        return []
+
+
+@st.cache_data(ttl=600)
 def load_eval_summary():
     """Зведення пілотних тестів (sql/037): лише кількості й назви моделей. Помилка - блок не показується."""
     try:
@@ -539,7 +548,7 @@ tab_over, tab_aut, tab_pace, tab_act, tab_people, tab_money, tab_future, tab_lab
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
-from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines
+from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines, report_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
 
@@ -1484,6 +1493,13 @@ with tab_act:
                            if is_en else
                            "До кола не входять. Більше записів може означати кращу звітність, а не гіршу поведінку.")
                 st.markdown("\n".join(anomaly_rows))
+        report_rows = report_lines(load_incident_reports(), is_en, pd.Timestamp.now("UTC").date())
+        if report_rows:
+            with st.expander("Media reports on anomalies" if is_en else "Повідомлення медіа про аномалії"):
+                st.caption("Not counted anywhere. A report becomes confirmed only by a primary source."
+                           if is_en else
+                           "Ніде не рахуються. «Підтверджено» ставиться лише за першоджерелом.")
+                st.markdown("\n".join(report_rows))
         if event_rows or cover_rows:
             with st.expander("Oversight and boundary cases" if is_en else "Нагляд і виходи за межі"):
                 if event_rows:

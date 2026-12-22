@@ -103,6 +103,11 @@ jobs:
         timeout-minutes: 15
         run: python -m collectors.boundary_events
 
+      - name: News reports on model anomalies (unconfirmed until a primary source; sql/050)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: python -m collectors.news_reports
+
       # ---------- Індекс крихкості бульбашки ШІ (sql/011_bubble_metrics.sql) ----------
 
       - name: Bubble - FRED (спреди, ставки, вакансії Indeed)
