@@ -28,6 +28,39 @@ def event_lines(events: list[dict], is_en: bool) -> tuple[str | None, list[str]]
     return head, out
 
 
+TYPES = {"goal_drift": ("goal drift", "дрейф цілей"),
+         "coordination": ("agent coordination", "координація агентів"),
+         "stop_resistance": ("resisting a stop", "опір зупинці"),
+         "oversight_evasion": ("evading oversight", "обхід нагляду"),
+         "third_party_access": ("access beyond limits", "вихід за межі доступу"),
+         "resource_acquisition": ("acquiring resources", "здобування ресурсів"),
+         "self_replication": ("self-copying", "самокопіювання"),
+         "unauthorized_training": ("unauthorized training", "несанкціоноване навчання"),
+         "other": ("other", "інше")}
+CONTEXT = {"evaluation": ("during testing", "під час тесту"), "training": ("during training", "під час навчання"),
+           "real_use": ("in real use", "у реальній роботі")}
+
+
+def anomaly_lines(events: list[dict], is_en: bool) -> list[str]:
+    """Решта аномалій: ті, що не зачепили чужих систем. Один рядок на випадок (звіт + модель), новіші зверху."""
+    lang = 0 if is_en else 1
+    cases: dict = {}
+    for e in events:
+        if e.get("verified") and not e.get("real_systems"):
+            cases.setdefault((e["source_url"], e["model_name"]), []).append(e)
+    date = lambda rows: max(str(r.get("event_date") or r.get("disclosed_date") or "") for r in rows)
+    out = []
+    for rows in sorted(cases.values(), key=date, reverse=True):
+        e = rows[0]
+        types = ", ".join(dict.fromkeys(TYPES[r["category"]][lang] for r in rows))
+        where = ", ".join(dict.fromkeys(CONTEXT[r["context"]][lang] for r in rows))
+        when = date(rows)[:7] or ("date not published" if is_en else "дату не опубліковано")
+        text = e["model_name"] if is_en else f"{e['model_name']}: {e.get('summary_ua') or ''}".rstrip(": ")
+        out.append(f"- **{types}** ({where}, {when}) — {text} "
+                   f"[{'source' if is_en else 'джерело'}]({e['source_url']})")
+    return out
+
+
 def coverage_lines(rows: list[dict], is_en: bool) -> list[str]:
     """Найновіший рядок на кожну пару «розробник + система»."""
     latest: dict = {}

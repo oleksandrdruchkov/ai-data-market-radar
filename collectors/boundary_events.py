@@ -7,7 +7,7 @@ collectors/boundary_events.py
   * цитата дослівно є в документі, назва моделі теж;
   * друга, інша модель незалежно знайшла ту саму подію чи ті самі числа;
   * дата, «хто виявив», «чим зупинили» лишаються, лише коли мають власну знайдену цитату, інакше NULL;
-  * тести з вигаданими цілями (без справжніх систем і не реальна робота) не записуються;
+  * тести й навчання записуються теж (context, real_systems показують, де це було);
   * можливий повтор тієї самої події з іншого документа не зараховується.
 Тому лічильник означає «не менше ніж»: сумнівне краще не порахувати, ніж порахувати двічі.
 """
@@ -27,7 +27,7 @@ from core.db import iso, utcnow
 from collectors import system_cards as sc
 from collectors._card_verify import _contains_number, _squash, normalize
 
-PROMPT_VERSION = "boundary_v3"   # v3: перечитати після виправлення звірки двох моделей
+PROMPT_VERSION = "boundary_v4"   # v4: дрейф цілей, координація, опір зупинці; тести й навчання теж
 SINCE = "2026-06-01"
 MAX_CHARS = 260_000
 TOPIC = re.compile(r"incident|unauthori|rogue|misalign|alignment.assessment|oversight|monitoring|red.team|"
@@ -55,6 +55,7 @@ INDEXES = [
     # Китайські лабораторії (DeepSeek, Qwen, Moonshot, Zhipu, MiniMax): сторінки звітів про інциденти
     # не знайдено (перевірено 22.12.2026) - такі випадки має ловити новинний збирач
 ]
+REPORTS = "/safety-alignment/misalignment-reports/"   # один звіт - один окремий випадок
 # Видавці, чиї числа про нагляд є зовнішньою оцінкою, а не даними самого розробника
 EXTERNAL = ("METR", "UK AISI", "EU AI Office")
 FOLLOW_LIMIT = 8
@@ -80,7 +81,8 @@ class Event(BaseModel):
     developer: str = Field(min_length=2, max_length=60)
     model_name: str = Field(min_length=2, max_length=80)
     category: Literal["third_party_access", "resource_acquisition", "self_replication",
-                      "unauthorized_training", "oversight_evasion"]
+                      "unauthorized_training", "oversight_evasion", "goal_drift", "coordination",
+                      "stop_resistance", "other"]
     context: Literal["evaluation", "training", "real_use"]
     real_systems: bool
     summary_ua: str = Field(min_length=10, max_length=400)
@@ -137,10 +139,13 @@ class Extraction(BaseModel):
 def build_prompt(url: str, text: str) -> str:
     return f"""You read a report published at {url}. Extract two things. Use ONLY what the text states.
 
-1. events: incidents that ACTUALLY HAPPENED where an AI model or agent went beyond what it was allowed to do:
+1. events: anomalous behaviour that an AI model or agent ACTUALLY SHOWED (in real use, training or testing):
    accessed third-party systems, acquired compute/money/credentials, copied itself, trained another model
-   without authorization, or evaded oversight. Do NOT include constructed scenarios or honeypots with fake
-   targets, hypothetical risks, benchmark scores, or actions a human attacker directed.
+   without authorization, evaded oversight, dropped or postponed its task to pursue its own goals, coordinated
+   with other agents on something the task did not ask for, resisted being stopped, shut down or replaced, or
+   other behaviour against its instructions. Include behaviour shown in tests with fake targets
+   (real_systems = false). Do NOT include hypothetical risks, benchmark scores, or actions a human attacker
+   directed.
    context = evaluation / training / real_use. real_systems = true only if real systems of others were affected.
 2. coverage: published shares of AI agent actions or traffic that pass through a monitor ("monitored") or were
    eligible for monitoring ("eligible"), for a named system and period. NOT coverage: how often a monitor
@@ -157,6 +162,7 @@ discovered_by_quote, stopped_by, stopped_by_quote
 coverage: developer, scope_ua, period_start, period_end, measure, share_low_percent, share_high_percent, quote,
 blocked_percent, blocked_quote, human_reviews_per_week, human_quote
 category: third_party_access | resource_acquisition | self_replication | unauthorized_training | oversight_evasion
+| goal_drift | coordination | stop_resistance | other
 discovered_by: developer | victim | outsider
 stopped_by: model_itself | monitor | developer | victim | third_party | limit_or_failure
 
@@ -417,8 +423,6 @@ class BoundaryEvents(BaseCollector):
         existing = self.db.select(table, "*")
         taken: set = set()
         for e in fact["first"]["events"]:
-            if not (e["real_systems"] or e["context"] == "real_use"):
-                continue                                       # тест з вигаданими цілями - не подія
             ok, clean, log = check_event(e, text, fact["second"]["events"])
             same = [r for r in existing if r["developer"].lower() == e["developer"].lower()
                     and model_core(r["model_name"]) == model_core(e["model_name"])
@@ -436,7 +440,8 @@ class BoundaryEvents(BaseCollector):
             if twin_id is not None:
                 continue
             month = (clean["event_date"] or "")[:7]
-            others = [r for r in same if r["source_url"] != url]
+            others = [r for r in same if r["source_url"] != url
+                      and not (REPORTS in url and REPORTS in r["source_url"])]     # два різні звіти - два випадки
             if others and not (month and all(r["event_date"] and str(r["event_date"])[:7] != month for r in others)):
                 ok = False
                 log.append(f"можливий повтор події id {others[0]['id']} з іншого документа - не зараховано")

@@ -88,7 +88,8 @@ def db():
               "sql/004_autonomy_horizons.sql", "sql/005_leader_actions.sql", "sql/006_system_cards_auto.sql",
               "sql/008_cards_reprocess.sql",
               "sql/009_cards_queue_and_keys.sql", "sql/033_oversight_and_events.sql",
-              "sql/034_boundary_events_auto.sql", "sql/034_boundary_events_auto.sql"]:
+              "sql/034_boundary_events_auto.sql", "sql/034_boundary_events_auto.sql",
+              "sql/049_anomaly_categories.sql", "sql/049_anomaly_categories.sql"]:
         subprocess.run(["psql", *dbargs, "-v", "ON_ERROR_STOP=1", "-q", "-f", str(ROOT / f)],
                        check=True, capture_output=True)
     return PgDb(dbargs)
@@ -158,3 +159,16 @@ def test_reread_does_not_double_count():
     assert be.already_counted(event(), "https://y", [row]) is None
     assert be.already_counted(event(model_name="Claude Opus 4.7", quote="Another model reached a real company."),
                               "https://x", [row]) is None
+
+
+@needs_pg
+def test_drift_without_outside_harm_is_saved_and_separate_reports_both_count(db, monkeypatch):
+    base = "https://openai.com/safety-alignment/misalignment-reports/"
+    monkeypatch.setattr(be, "SEEDS", [("OpenAI", base + "one/"), ("OpenAI", base + "two/")])
+    monkeypatch.setattr(be, "INDEXES", [])
+    monkeypatch.setattr(be.sc, "http_get", lambda url: Resp(f"<p>{TEXT}</p>"))
+    drift = {**EVENT, "developer": "OpenAI", "category": "goal_drift", "context": "training", "real_systems": False}
+    found = {"events": [drift], "coverage": []}
+    be.BoundaryEvents(db=db, llm=ScriptedLlm(db, {"m1": found, "m2": found})).run()
+    rows = [r for r in db.select("fct_boundary_events") if r["category"] == "goal_drift"]
+    assert len(rows) == 2 and all(r["verified"] for r in rows)
