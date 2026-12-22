@@ -32,3 +32,11 @@ def test_blocked_review_absent_without_data_or_statement():
     row = {"verified": True, "source_url": "u", "period_end": "2026-08-31"}
     assert blocked_review([{**row, "developer": "Anthropic", "blocked_share": None},
                            {**row, "developer": "OpenAI", "blocked_share": 0.001}], False) is None
+
+
+def test_anomalies_are_grouped_into_one_case_per_report():
+    from metrics.oversight_view import anomaly_lines
+    a = {**E, "real_systems": False, "category": "goal_drift", "context": "real_use"}
+    lines = anomaly_lines([a, {**a, "category": "coordination"}, {**E, "category": "third_party_access"},
+                           {**a, "verified": False, "source_url": "https://z"}], False)
+    assert len(lines) == 1 and "дрейф цілей, координація агентів" in lines[0] and "у реальній роботі" in lines[0]

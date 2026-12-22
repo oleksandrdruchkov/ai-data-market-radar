@@ -539,7 +539,7 @@ tab_over, tab_aut, tab_pace, tab_act, tab_people, tab_money, tab_future, tab_lab
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
-from metrics.oversight_view import blocked_review, coverage_lines, event_lines
+from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
 
@@ -1476,6 +1476,14 @@ with tab_act:
         cover_rows = coverage_lines(coverage, is_en)
         if head:
             st.markdown(head)
+        anomaly_rows = anomaly_lines(events, is_en)
+        if anomaly_rows:
+            with st.expander("Anomalies: testing, training and other cases" if is_en
+                             else "Розвиток аномалій: тести, навчання та інші прояви"):
+                st.caption("Not part of the circle. More reports can mean better reporting, not worse behaviour."
+                           if is_en else
+                           "До кола не входять. Більше записів може означати кращу звітність, а не гіршу поведінку.")
+                st.markdown("\n".join(anomaly_rows))
         if event_rows or cover_rows:
             with st.expander("Oversight and boundary cases" if is_en else "Нагляд і виходи за межі"):
                 if event_rows:
