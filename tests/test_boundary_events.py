@@ -67,6 +67,14 @@ def test_discover_html_and_rss():
     assert be.discover(be.INDEXES[3], rss) == ["https://openai.com/index/agents"]
 
 
+def test_misalignment_reports_are_taken_without_topic_filter():
+    idx = next(i for i in be.INDEXES if i["path"] == "/safety-alignment/misalignment-reports/")
+    html = ('<a href="/safety-alignment/misalignment-reports/">All reports</a>'
+            '<a href="/safety-alignment/misalignment-reports/unexpected-goal-drift/">Goal drift</a>'
+            '<a href="/safety-alignment/other/">Other</a>')
+    assert be.discover(idx, html) == ["https://openai.com/safety-alignment/misalignment-reports/unexpected-goal-drift/"]
+
+
 @pytest.fixture()
 def db():
     base = ARGS + ["-v", "ON_ERROR_STOP=1", "-q"]

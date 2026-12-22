@@ -1,6 +1,6 @@
 """
 collectors/boundary_events.py
-Звіти про інциденти й нагляд (Anthropic, OpenAI, METR, UK AISI, EU AI Office, Google DeepMind)
+Звіти про інциденти й нагляд (Anthropic, OpenAI, Google DeepMind, Meta, xAI, Mistral, METR, UK AISI, EU AI Office)
 -> fct_boundary_events і fct_oversight_coverage (sql/033, 034).
 
 Людина не потрібна. Модель лише пропонує записи, а вирішує код:
@@ -45,6 +45,15 @@ INDEXES = [
     # Звіт безпеки DeepMind - це PDF, на який посилається картка моделі: заходимо в найновіші картки Gemini
     {"publisher": "Google DeepMind", "url": "https://deepmind.google/models/model-cards/",
      "path": "/models/model-cards/gemini-", "follow": "safety_report"},
+    # Звіти OpenAI про відхилення: кожне посилання там - інцидент, тому без фільтра за словами ("all")
+    {"publisher": "OpenAI", "url": "https://openai.com/safety-alignment/misalignment-reports/",
+     "path": "/safety-alignment/misalignment-reports/", "all": True},
+    {"publisher": "Meta", "url": "https://ai.meta.com/blog/", "path": "/blog/"},
+    {"publisher": "xAI", "url": "https://spacexsi.com/safety", "path": "/safety/model-cards/grok-", "all": True},
+    {"publisher": "xAI", "url": "https://spacexsi.com/news", "path": "/news/"},
+    {"publisher": "Mistral", "url": "https://mistral.ai/news", "path": "/news/"},
+    # Китайські лабораторії (DeepSeek, Qwen, Moonshot, Zhipu, MiniMax): сторінки звітів про інциденти
+    # не знайдено (перевірено 22.12.2026) - такі випадки має ловити новинний збирач
 ]
 # Видавці, чиї числа про нагляд є зовнішньою оцінкою, а не даними самого розробника
 EXTERNAL = ("METR", "UK AISI", "EU AI Office")
@@ -59,6 +68,8 @@ SEEDS = [
     ("UK AISI", "https://www.aisi.gov.uk/research/alignment-investigation-of-mythos-5s-behaviour-in-"
                 "uk-aisis-july-2026-security-incident"),
     ("UK AISI", "https://www.aisi.gov.uk/research/evidence-trends-in-ai-monitorability"),
+    ("OpenAI", "https://openai.com/safety-alignment/misalignment-reports/unexpected-goal-drift-during-use-of-an-"
+               "internal-model-outside-its-approved-safety-case/"),
     ("EU AI Office", "https://digital-strategy.ec.europa.eu/en/news/ai-act-scientific-panel-holds-second-regular-meeting"),
     ("Google DeepMind", "https://storage.googleapis.com/deepmind-media/gemini/gemini_4_safety_report.pdf"),
     ("Google DeepMind", "https://storage.googleapis.com/deepmind-media/gemini/gemini_4_carbon_safety_report.pdf"),
@@ -172,7 +183,8 @@ def discover(index: dict, body: str) -> list[str]:
     out = []
     for href, title in pairs:
         url = urljoin(index["url"], href.strip()).split("#")[0]
-        if index["path"] in url and url != index["url"] and TOPIC.search(f"{url} {title}") and url not in out:
+        relevant = index.get("all") or TOPIC.search(f"{url} {title}")
+        if index["path"] in url and url.rstrip("/") != index["url"].rstrip("/") and relevant and url not in out:
             out.append(url)
     return out
 
@@ -346,6 +358,9 @@ class BoundaryEvents(BaseCollector):
                 self.db.insert_alerts([{"source": self.source, "check_name": "index_empty", "severity": "warning",
                                         "message": f"Покажчик звітів недоступний: {idx['url']}"}])
                 continue
+            if idx.get("all") and not urls:        # на такій сторінці посилання є завжди: порожньо = зламалась
+                self.db.insert_alerts([{"source": self.source, "check_name": "index_empty", "severity": "warning",
+                                        "message": f"На сторінці звітів не знайдено посилань: {idx['url']}"}])
             docs += [(idx["publisher"], u) for u in urls]
         seen, fresh = set(), []
         for publisher, url in docs:
