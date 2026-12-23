@@ -212,7 +212,7 @@ html, body, [class*="css"], .stApp {
 
 /* верхня навігація: темна скляна смуга, як на apple.com; одна лінія, липка */
 [role="tablist"], div[data-baseweb="tab-list"] {
-    position: sticky; top: 10px; z-index: 900; margin-top: 10px;
+    position: sticky; top: 10px; z-index: 900; margin-top: -6px;   /* смуга одразу на тій висоті, де липне */
     height: 48px; align-items: center; gap: 4px !important;
     padding: 0 150px 0 16px !important;
     background: rgba(29,29,31,0.92);
@@ -247,7 +247,7 @@ div[data-testid="stElementContainer"]:has(style), div.element-container:has(styl
 
 /* вибір мови: в кінці ряду вкладок, у тому ж темному стилі */
 .st-key-langbox {
-    position: fixed !important; top: 33px; right: max(44px, calc((100vw - 1180px) / 2 + 44px));
+    position: fixed !important; top: 13px; right: max(44px, calc((100vw - 1180px) / 2 + 44px));
     width: 76px; z-index: 1000;
 }
 .st-key-langbox [data-baseweb="select"] > div {
