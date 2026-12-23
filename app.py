@@ -548,7 +548,7 @@ tab_over, tab_aut, tab_pace, tab_act, tab_people, tab_money, tab_future, tab_lab
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
-from metrics.leader_ring import TESTS, month_summary, months, ring_figure, ring_note
+from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note
 from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines, report_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
@@ -1343,7 +1343,7 @@ with tab_act:
                 return f"{(MONTHS_EN if is_en else MONTHS_UA)[int(p[5:7]) - 1]} {p[:4]}"
 
             month = st.selectbox("Breaches: month disclosed" if is_en else "Проникнення: місяць розголошення",
-                                 months(events, reports, pd.Timestamp.now("UTC").date(),
+                                 ring_months(events, reports, pd.Timestamp.now("UTC").date(),
                                         min(df_lead_team["period"].astype(str)) if "period" in df_lead_team.columns else None),
                                  format_func=_month_label, key="ring_month")
             show_chart(ring_figure(events, is_en, reports, test, month))
