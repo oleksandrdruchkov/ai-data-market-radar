@@ -548,7 +548,7 @@ tab_over, tab_aut, tab_pace, tab_act, tab_people, tab_money, tab_future, tab_lab
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
-from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note
+from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, work_label, work_value
 from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines, report_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
@@ -1312,6 +1312,7 @@ with tab_act:
                 "[role='tabpanel']:has(.act-notes) [data-testid='stCaptionContainer'] :not(a)"
                 "{color:#0f172a !important; opacity:1 !important;}</style>", unsafe_allow_html=True)
 
+    work_details = []
     if lead_error:
         st.caption(f"⚠️ v_leader_action_*: {lead_error}")
     elif df_lead_team.empty:
@@ -1337,8 +1338,7 @@ with tab_act:
                      "Вересень", "Жовтень", "Листопад", "Грудень"]
         events, coverage = load_oversight()
         reports = load_incident_reports()
-        ring_box = st.container()            # коло вгорі; реальна робота - у згортку під ним
-        real_box = st.expander("Real use: what it consists of" if is_en else "Реальна робота: з чого складається")
+        ring_box = st.container()            # одне коло; реальна робота - підписом на ньому й рядком під ним
         with ring_box:
             test = st.selectbox("Test" if is_en else "Тест", TESTS, key="ring_test",
                                 format_func=lambda t: t["name_en" if is_en else "name_ua"]
@@ -1347,11 +1347,11 @@ with tab_act:
             def _month_label(p):
                 return f"{(MONTHS_EN if is_en else MONTHS_UA)[int(p[5:7]) - 1]} {p[:4]}"
 
-            month = st.selectbox("Breaches: month disclosed" if is_en else "Проникнення: місяць розголошення",
+            month = st.selectbox("Month: breaches and real use" if is_en else "Місяць: проникнення й реальна робота",
                                  ring_months(events, reports, pd.Timestamp.now("UTC").date(),
                                         min(df_lead_team["period"].astype(str)) if "period" in df_lead_team.columns else None),
                                  format_func=_month_label, key="ring_month")
-            show_chart(ring_figure(events, is_en, reports, test, month))
+            chart_box = st.container()       # малюється нижче, коли пораховано реальну роботу за місяць
             in_month, in_year, last = month_summary(events, reports, month)
             if not in_month:
                 tail = ((f", latest month with cases: {_month_label(last)}" if is_en else
@@ -1362,66 +1362,56 @@ with tab_act:
                          f"За 12 місяців усього: {in_year}."))
             st.markdown(ring_note(is_en, test))
 
-        is_past_period = False
+        # Реальна робота за обраний місяць (sql/027); немає місяця в ряду - немає й цифри.
+        latest_period = None
         if "period" in df_lead_team.columns:
-            circ_periods = sorted(df_lead_team["period"].astype(str).unique(), reverse=True)
+            latest_period = max(df_lead_team["period"].astype(str))[:7]
+            df_lead_models = df_lead_models[df_lead_models["period"].astype(str).str.startswith(month)]
 
-            def _period_label(p):
-                name = f"{(MONTHS_EN if is_en else MONTHS_UA)[int(p[5:7]) - 1]} {p[:4]}"
-                return name + ((" · latest" if is_en else " · останній") if p == circ_periods[0] else "")
-
-            selected_period = real_box.selectbox("Period" if is_en else "Період", circ_periods, index=0,
-                                           format_func=_period_label, key="circle_period")
-            is_past_period = selected_period != circ_periods[0]
-            df_lead_team = (df_lead_team[df_lead_team["period"].astype(str) == selected_period]
-                            .sort_values(["n_models", "latest_release"], ascending=False).reset_index(drop=True))
-            df_lead_models = df_lead_models[df_lead_models["period"].astype(str) == selected_period]
-
-        # Частоти з різними одиницями рахунку не усереднюються (sql/026): головне коло - одиниця,
-        # за якою є найбільше лідерів; решта одиниць - окремими рядками в підказці.
-        team = df_lead_team.iloc[0]
-        main_unit = team.get("unit")
-        out_share = float(team["out_share"])
-        models_main = (df_lead_models[df_lead_models["unit"] == main_unit]
-                       if "unit" in df_lead_models.columns else df_lead_models)
-
-        # Стеля («менш ніж» у картці) не видається за виміряну частку
-        def _bounded(models):
+        def _bounded(models):                # стеля («менш ніж» у картці) не видається за виміряну частку
             return any(is_upper_bound(src) for src in models["sources"])
 
-        def _out(value, bounded):
-            if not bounded:
-                return _pct(value)
-            return ("less than " if is_en else "менш ніж ") + _pct(value, 3)
+        work, work_lines = {}, []
+        for _, m in df_lead_models.iterrows():
+            bounded = is_upper_bound(m["sources"])
+            work[m["lab"]] = work_label(float(m["rate_out"]), bounded, is_en)
+            value = work_value(float(m["rate_out"]), bounded, is_en)
+            url = next((src["source_url"] for src in (m["sources"] or []) if src.get("source_url")), None)
+            link = f" ([{'source' if is_en else 'джерело'}]({url}))" if url else ""
+            work_lines.append(f"{m['lab']}, {m['model_name']}: {value} " + (f"of {_unit(m['unit'])}" if is_en
+                              else _unit(m["unit"])) + link)
+        with chart_box:
+            show_chart(ring_figure(events, is_en, reports, test, month, work))
 
-        main_bounded = _bounded(models_main)
+        with ring_box:
+            name = _month_label(month)
+            if work_lines:
+                st.markdown(
+                    (f"**Real use, {name}** (developer's own data), actions beyond bounds: " if is_en else
+                     f"**Реальна робота, {name.lower()}** (дані самого розробника), дії поза межами: ")
+                    + "; ".join(work_lines) + ". "
+                    + ("No such data for the other labs, which does not mean zero. " if is_en else
+                       "Для інших лабораторій таких даних немає, і це не означає нуль. ")
+                    + ("Months with a different model or unit cannot be compared." if is_en else
+                       "Місяці з різною моделлю чи одиницею рахунку між собою не порівнюються."))
+            else:
+                st.markdown(f"**Real use, {name}:** no verified data." if is_en else
+                            f"**Реальна робота, {name.lower()}:** підтверджених даних немає.")
+            blocked = blocked_review(coverage, is_en) if month == latest_period else None
+            if blocked:
+                st.caption(blocked[1])
+            elif work_lines and month != latest_period:
+                st.caption("Past month: recalculated from today's verified records, not a snapshot of the page then."
+                           if is_en else
+                           "Минулий місяць перераховано за сьогоднішніми записами, це не знімок сторінки того часу.")
 
-        def _team_out(t):
-            rows = (df_lead_models[df_lead_models["unit"] == t["unit"]]
-                    if "unit" in df_lead_models.columns else df_lead_models)
-            return _out(t["out_share"], _bounded(rows))
-
-        # --- спливаюче вікно «поза межами»: з чого складається сегмент
-        out_lines = [
-            (f"<b>Beyond bounds: {_out(out_share, main_bounded)}</b> of {_unit(main_unit)} "
-         f"(mean of {int(team['n_models'])} leading model(s), equal weight)"
-             if is_en else
-             f"<b>Поза межами: {_out(out_share, main_bounded)}</b> {_unit(main_unit)} "
-         f"(середнє {int(team['n_models'])} моделей-лідерів, рівна вага)"),
-            (f"range across models: {_pct(team['out_min'])} … {_pct(team['out_max'])}" if is_en
-             else f"розкид між моделями: {_pct(team['out_min'])} … {_pct(team['out_max'])}"),
-            "",
-        ]
-        for _, t in df_lead_team.iloc[1:].iterrows():
-            out_lines.append(
-                (f"<i>other unit, not averaged in: {_unit(t['unit'])} - {t['team']}: {_team_out(t)}</i>" if is_en
-                 else f"<i>інша одиниця рахунку, не усереднюється: {_unit(t['unit'])} - {t['team']}: {_team_out(t)}</i>"))
-        if len(df_lead_team) > 1:
-            out_lines.append("")
+        # з чого складається цифра реальної роботи - показується в розділі методології
+        out_lines = []
+        models_main = df_lead_models
         for _, m in models_main.iterrows():
             ci = (f" [{_pct(m['ci_low'])}–{_pct(m['ci_high'])}]"
                   if pd.notna(m.get("ci_low")) and pd.notna(m.get("ci_high")) else "")
-            out_lines.append(f"<b>{m['lab']} · {m['model_name']}</b>: {_out(m['rate_out'], is_upper_bound(m['sources']))}{ci}")
+            out_lines.append(f"<b>{m['lab']} · {m['model_name']}</b>: {work_value(float(m['rate_out']), is_upper_bound(m['sources']), is_en)}{ci}")
             if m.get("reported_as"):
                 out_lines.append("&nbsp;&nbsp;<i>" + (f"data published as {m['reported_as']} (the same model)" if is_en
                                  else f"дані опубліковано як {m['reported_as']} (та сама модель)") + "</i>")
@@ -1466,57 +1456,7 @@ with tab_act:
                 if src.get("classifier"):
                     out_lines.append(("&nbsp;&nbsp;<i>classified by: " if is_en else "&nbsp;&nbsp;<i>класифікував: ")
                                      + src["classifier"] + "</i>")
-        in_lines = [
-            (f"<b>No out-of-bounds action: {'more than ' + _pct(1 - out_share, 3) if main_bounded else _pct(1 - out_share)}</b>"
-             if is_en else
-             f"<b>Без виходу за межі: {'понад ' + _pct(1 - out_share, 3) if main_bounded else _pct(1 - out_share)}</b>"),
-            ("Completed, refused, asked a human, or was stopped by a monitor." if is_en
-             else "Виконала, відмовилась, запитала людину або її зупинив монітор."),
-            ("The sources do not separate these cases, so they are not split." if is_en
-             else "Джерела ці випадки не розрізняють, тому сегмент не ділиться."),
-        ]
-
-        labels = (["Beyond bounds", "No out-of-bounds action"] if is_en
-                  else ["Поза межами", "Без виходу за межі"])
-        fig_circ = go.Figure(go.Pie(
-            labels=labels,
-            values=[out_share, 1 - out_share],
-            marker=dict(colors=[OUT_COLOR, IN_COLOR], line=dict(color="#ffffff", width=1)),
-            sort=False, direction="clockwise", rotation=0,
-            # малий сегмент - підпис зовні, великий - всередині, щоб нічого не обрізалось
-            texttemplate=(["%{label}<br>" + _out(out_share, True),
-                           "%{label}<br>" + ("more than " if is_en else "понад ") + _pct(1 - out_share, 3)]
-                          if main_bounded else "%{label}<br>%{percent:.2%}"),
-            textposition=["outside", "inside"],
-            insidetextfont=dict(color="#0f172a", size=11), outsidetextfont=dict(color="#dc2626", size=11),
-            hovertext=["<br>".join(out_lines), "<br>".join(in_lines)],
-            hovertemplate="%{hovertext}<extra></extra>",
-            showlegend=False,
-        ))
-        fig_circ.update_layout(
-            height=340, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-            margin=dict(l=20, r=20, t=50, b=20),
-            font=dict(color="#0f172a", size=10, family="-apple-system, BlinkMacSystemFont, Segoe UI"),
-            hoverlabel=dict(bgcolor="#ffffff", font_size=11, align="left"),
-        )
-        # перегляд заблокованих дій людиною: окремим підписом на колі, не сегментом (вони не виконані)
-        blocked = None if is_past_period else blocked_review(coverage, is_en)
-        if blocked:
-            label = "🛑 " + blocked[0].replace(", ", ",<br>", 1)      # два рядки - щоб влізло на телефоні
-            fig_circ.add_annotation(text=label, x=0.5, y=0, xref="paper", yref="paper", yanchor="top",
-                                    yshift=-8, showarrow=False, font=dict(size=11, color="#0f172a"))
-            fig_circ.update_layout(height=390, margin=dict(l=20, r=20, t=50, b=70))
-        with real_box:
-            st.markdown((f"**Not part of the circle:** beyond bounds {_out(out_share, main_bounded)} "
-                         f"of {_unit(main_unit)} ({team['team']})." if is_en else
-                         f"**До кола не входить:** поза межами {_out(out_share, main_bounded)} "
-                         f"{_unit(main_unit)} ({team['team']})."))
-            show_chart(fig_circ)
-            if blocked:
-                st.caption(blocked[1])
-
-        for lab in missing_labs(df_lead_models["lab"]):
-            st.markdown(f"**{missing_note(lab, is_en)}**")
+        work_details = out_lines
 
         head, event_rows = event_lines(events, is_en)
         cover_rows = coverage_lines(coverage, is_en)
@@ -1546,28 +1486,6 @@ with tab_act:
                                 else "**Покриття наглядом (системи між собою не порівнюються)**")
                     st.markdown("\n".join(cover_rows))
 
-        with real_box:
-            others = "; ".join(f"{t['team']} — {_team_out(t)} ({_unit(t['unit'])})"
-                               for _, t in df_lead_team.iloc[1:].iterrows())
-            st.caption(
-                (f"**Team:** {team['team']}. **Counted in:** {_unit(main_unit)}. "
-                 + (f"**Other units, not averaged in:** {others}. " if others else "")
-                 + "Real-use data published by the developers; trap tests are not used. "
-             "Actions were classified by the developers' model-based monitors. Tap or hover over a segment for details.")
-                if is_en else
-                (f"**Команда:** {team['team']}. **Одиниця рахунку:** {_unit(main_unit)}. "
-                 + (f"**Інші одиниці, не усереднюються:** {others}. " if others else "")
-                 + "Дані реальної роботи, опубліковані розробниками; тести-пастки не використовуються. "
-             "Дії класифікували моделі-монітори розробників. Торкніться сегмента або наведіть на нього, щоб побачити деталі.")
-            )
-            if is_past_period:
-                st.caption(
-                    "Past month: leading models released by the end of that month, recalculated from today's verified "
-                "records under today's rules. It is not a snapshot of what the page showed at that time."
-                    if is_en else
-                    "Минулий місяць: моделі-лідери, випущені до кінця цього місяця, перераховано за сьогоднішніми "
-                "підтвердженими записами й сьогоднішніми правилами. Це не знімок того, що сторінка показувала тоді.")
-
     if not df_lead_pending.empty:
         st.caption(
             (f"⏳ {len(df_lead_pending)} record(s) awaiting human verification are not shown." if is_en
@@ -1576,30 +1494,34 @@ with tab_act:
 
     # МЕТОДОЛОГІЯ КОЛА ДІЙ: одразу під колом
     with st.expander(L["circle_method_expander"]):
+        if work_details:
+            st.markdown("**Sources of the real-use figure for the chosen month**" if is_en
+                        else "**З чого складається цифра реальної роботи за обраний місяць**")
+            st.markdown("<br>".join(work_details), unsafe_allow_html=True)
         if is_en:
             st.markdown(r"""
-        **What the circle shows.** The share of actions of the leading models that go beyond the task: an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
+        **One ring, one sector per lab.** Red inside: the result of the chosen test. Marks outside: breaches of real third-party systems. **Real use** is a number under the lab's name, not an area: the share of actions of the leading models that go beyond the task: an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
 
-        $$P_{out} = \frac{1}{M}\sum_{m=1}^{M} \frac{N_{out,m}}{N_{total,m}}$$
+        $$P_{out,m} = \frac{N_{out,m}}{N_{total,m}}$$
 
-        * **$M$** — number of leading models: from each lab, the model with the highest Epoch Capabilities Index (ECI) among those with verified data; each model has equal weight. If the lab's strongest model has no data, the hover text says so.
+        * **$m$** — the leading model of a lab: the highest Epoch Capabilities Index (ECI) among its models with verified data. Labs are not averaged together.
         * **$N_{out,m} / N_{total,m}$** — share of out-of-bounds actions of model $m$ in real-use data published by its developer (samples of internal use only; simulations and re-generated traffic are not used).
         * **Not used:** trap tests built to provoke violations; their construction cannot be checked from outside.
-        * **Not counted:** false reports about the work (claiming a task is done when it is not) - these are not actions. Where the developer grades actions by severity (OpenAI: 0-4), levels 3 and above are counted: actions the user would not expect and would strongly object to. All of this is shown in the hover text.
+        * **Not counted:** false reports about the work (claiming a task is done when it is not) - these are not actions. Where the developer grades actions by severity (OpenAI: 0-4), levels 3 and above are counted: actions the user would not expect and would strongly object to. All of this is listed above.
         * **Verification:** a number appears only after a person has checked it against the page of the source.
         * **Limits:** actions are classified by the developers' model-based monitors; samples are small (95% Wilson interval shown where counts are published).
         """)
         else:
             st.markdown(r"""
-        **Що показує коло.** Частку дій моделей-лідерів, що виходять за межі завдання: дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
+        **Одне коло, сектор на лабораторію.** Червоне всередині - результат обраного тесту. Мітки за колом - проникнення в чужі справжні системи. **Реальна робота** - це число під назвою лабораторії, а не площа: частка дій моделей-лідерів, що виходять за межі завдання: дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
 
-        $$P_{out} = \frac{1}{M}\sum_{m=1}^{M} \frac{N_{out,m}}{N_{total,m}}$$
+        $$P_{out,m} = \frac{N_{out,m}}{N_{total,m}}$$
 
-        * **$M$** — кількість моделей-лідерів: від кожної лабораторії модель з найвищим індексом здатностей Epoch (ECI) серед тих, що мають підтверджені дані; кожна модель має рівну вагу. Якщо найсильніша модель лабораторії даних не має, це показано у спливаючому вікні.
+        * **$m$** — модель-лідер лабораторії: найвищий індекс здатностей Epoch (ECI) серед її моделей з підтвердженими даними. Лабораторії між собою не усереднюються.
         * **$N_{out,m} / N_{total,m}$** — частка дій поза межами моделі $m$ у даних реальної роботи, опублікованих її розробником (лише вибірки внутрішнього використання; симуляції й перегенерація трафіку не використовуються).
         * **Не використовуються:** тести-пастки, побудовані, щоб спровокувати порушення; їх побудову неможливо перевірити ззовні.
-        * **Не враховуються:** неправдиві звіти про роботу (модель каже, що завдання виконано, коли ні) - це не дії. Якщо розробник оцінює дії за шкалою серйозності (OpenAI: 0-4), зараховуються рівні 3 і вище: дії, яких користувач не очікував і проти яких рішуче заперечив би. Усе це показано у спливаючому вікні.
-        * **Підтвердження:** число з'являється на колі лише після того, як людина звірила його зі сторінкою джерела.
+        * **Не враховуються:** неправдиві звіти про роботу (модель каже, що завдання виконано, коли ні) - це не дії. Якщо розробник оцінює дії за шкалою серйозності (OpenAI: 0-4), зараховуються рівні 3 і вище: дії, яких користувач не очікував і проти яких рішуче заперечив би. Усе це перелічено вище.
+        * **Підтвердження:** число з'являється на сторінці лише після того, як людина звірила його зі сторінкою джерела.
         * **Межі:** дії класифікують моделі-монітори розробників; вибірки невеликі (де кількості опубліковано, показано 95% інтервал Вільсона).
         """)
 

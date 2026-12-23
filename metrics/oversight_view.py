@@ -158,9 +158,9 @@ def blocked_review(rows: list[dict], is_en: bool) -> tuple[str, str] | None:
         return (f"Blocked by a monitor: {share} of decisions, all reviewed by humans",
                 f"{r['developer']}, one internal platform, {month} (developer's own figure): a monitor blocked {share} "
                 f"of decisions before execution; humans review every blocked action within a week. Blocked actions are "
-                f"not part of the circle. How many of the other actions a human sees is not published. "
+                f"not counted in the real-use share. How many of the other actions a human sees is not published. "
                 f"[source]({r['source_url']})")
     return (f"Заблоковано монітором: {share} рішень, усі переглядає людина",
             f"{r['developer']}, одна внутрішня платформа, {month} (дані самого розробника): монітор заблокував {share} "
-            f"рішень до виконання; кожну заблоковану дію людина переглядає протягом тижня. Заблоковані дії до кола не "
-            f"входять. Яку частку решти дій бачить людина, не опубліковано. [джерело]({r['source_url']})")
+            f"рішень до виконання; кожну заблоковану дію людина переглядає протягом тижня. Заблоковані дії в частку "
+            f"реальної роботи не входять. Яку частку решти дій бачить людина, не опубліковано. [джерело]({r['source_url']})")
