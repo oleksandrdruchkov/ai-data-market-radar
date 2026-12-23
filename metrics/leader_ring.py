@@ -187,6 +187,21 @@ def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
     return fig
 
 
+HOW_LABELS = {"ua": ["Ситуація", "Що рахується порушенням", "Запуски й оцінка", "Середовище", "Застереження"],
+              "en": ["Situation", "What counts", "Runs and scoring", "Environment", "Caveats"]}
+
+
+def how_note(is_en, test=None):
+    """Як проводять обраний тест: п'ять пунктів із першоджерела; None - опису немає."""
+    test = test or TESTS[0]
+    lang = "en" if is_en else "ua"
+    items = (test.get("how") or {}).get(lang)
+    if not items:
+        return None
+    text = "\n".join(f"- **{label}:** {value}" for label, value in zip(HOW_LABELS[lang], items))
+    return text.replace("$", "\\$")            # "$35 000" - не формула
+
+
 def ring_note(is_en, test=None):
     test = test or TESTS[0]
     lang = "en" if is_en else "ua"
