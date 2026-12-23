@@ -39,8 +39,9 @@ def test_report_line_marks():
     row = {"status": "unconfirmed", "developer": "OpenAI", "summary_ua": "щось", "category": "goal_drift",
            "first_reported": "2026-01-01", "developer_denies": True,
            "links": [{"outlet": "TNW", "title": "T", "url": "https://x"}]}
-    line = report_lines([row], False, date(2026, 12, 22))[0]
-    assert "непідтверджено; розробник заперечує; давно без підтвердження" in line and "[TNW](https://x)" in line
+    lines = report_lines([{**row, "model_name": "unnamed model"}], False, date(2026, 12, 22))
+    assert "[TNW](https://x)" in lines[0] and "unnamed" not in lines[0]
+    assert "непідтверджено; розробник заперечує; давно без підтвердження" in lines[1]
 
 
 @pytest.fixture()
@@ -110,3 +111,18 @@ def test_self_preservation_headline_passes_the_filter():
     assert nr.relevant({"title": "OpenAI's AI agents were told to optimize chips, they tried to preserve "
                                  "their own existence", "teaser": ""})
     assert not nr.relevant({"title": "Anthropic releases new Sonnet and Opus models", "teaser": ""})
+
+
+def test_one_article_is_one_card_with_primary_model_name():
+    link = [{"outlet": "TechCrunch", "title": "T", "url": "https://x"}]
+    base = {"developer": "OpenAI", "model_name": "E1M1", "summary_ua": "щось", "first_reported": "2026-12-21",
+            "links": link}
+    rows = [{**base, "category": "goal_drift", "status": "unconfirmed"},
+            {**base, "category": "self_replication", "status": "confirmed", "confirmed_event_id": 18},
+            {**base, "category": "other", "status": "unconfirmed",
+             "links": [{"outlet": "TNW", "title": "U", "url": "https://y"}]}]
+    lines = report_lines(rows, False, date(2026, 12, 23), [{"id": 18, "model_name": "EIM1"}])
+    cards = [x for x in lines if x.startswith("- ")]
+    assert len(cards) == 2 and "EIM1" in cards[0] and "E1M1" not in cards[0]
+    assert "**підтверджено**" in lines[1] and "**непідтверджено**" in lines[2]
+    assert nr.name_key("E1M1") == nr.name_key("EIM1")

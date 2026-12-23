@@ -1493,7 +1493,7 @@ with tab_act:
                            if is_en else
                            "До кола не входять. Більше записів може означати кращу звітність, а не гіршу поведінку.")
                 st.markdown("\n".join(anomaly_rows))
-        report_rows = report_lines(load_incident_reports(), is_en, pd.Timestamp.now("UTC").date())
+        report_rows = report_lines(load_incident_reports(), is_en, pd.Timestamp.now("UTC").date(), events)
         if report_rows:
             with st.expander("Media reports on anomalies" if is_en else "Повідомлення медіа про аномалії"):
                 st.caption("Not counted anywhere. A report becomes confirmed only by a primary source."
