@@ -548,6 +548,7 @@ tab_over, tab_aut, tab_pace, tab_act, tab_people, tab_money, tab_future, tab_lab
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
+from metrics.leader_ring import TESTS, month_summary, months, ring_figure, ring_note
 from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines, report_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
@@ -1329,6 +1330,33 @@ with tab_act:
                      "October", "November", "December"]
         MONTHS_UA = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень",
                      "Вересень", "Жовтень", "Листопад", "Грудень"]
+        events, coverage = load_oversight()
+        reports = load_incident_reports()
+        ring_box = st.container()            # коло вгорі; реальна робота - у згортку під ним
+        real_box = st.expander("Real use: what it consists of" if is_en else "Реальна робота: з чого складається")
+        with ring_box:
+            test = st.selectbox("Test" if is_en else "Тест", TESTS, key="ring_test",
+                                format_func=lambda t: t["name_en" if is_en else "name_ua"]
+                                + ((" (archive)" if is_en else " (архів)") if t["status"] != "active" else ""))
+
+            def _month_label(p):
+                return f"{(MONTHS_EN if is_en else MONTHS_UA)[int(p[5:7]) - 1]} {p[:4]}"
+
+            month = st.selectbox("Breaches: month disclosed" if is_en else "Проникнення: місяць розголошення",
+                                 months(events, reports, pd.Timestamp.now("UTC").date(),
+                                        min(df_lead_team["period"].astype(str)) if "period" in df_lead_team.columns else None),
+                                 format_func=_month_label, key="ring_month")
+            show_chart(ring_figure(events, is_en, reports, test, month))
+            in_month, in_year, last = month_summary(events, reports, month)
+            if not in_month:
+                tail = ((f", latest month with cases: {_month_label(last)}" if is_en else
+                         f", останній місяць із випадками: {_month_label(last).lower()}") if last else "")
+                st.info((f"No cases recorded for {_month_label(month)}{tail}. In the last 12 months: {in_year}."
+                         if is_en else
+                         f"За {_month_label(month).lower()} випадків не записано{tail}. "
+                         f"За 12 місяців усього: {in_year}."))
+            st.markdown(ring_note(is_en, test))
+
         is_past_period = False
         if "period" in df_lead_team.columns:
             circ_periods = sorted(df_lead_team["period"].astype(str).unique(), reverse=True)
@@ -1337,7 +1365,7 @@ with tab_act:
                 name = f"{(MONTHS_EN if is_en else MONTHS_UA)[int(p[5:7]) - 1]} {p[:4]}"
                 return name + ((" · latest" if is_en else " · останній") if p == circ_periods[0] else "")
 
-            selected_period = st.selectbox("Period" if is_en else "Період", circ_periods, index=0,
+            selected_period = real_box.selectbox("Period" if is_en else "Період", circ_periods, index=0,
                                            format_func=_period_label, key="circle_period")
             is_past_period = selected_period != circ_periods[0]
             df_lead_team = (df_lead_team[df_lead_team["period"].astype(str) == selected_period]
@@ -1466,7 +1494,6 @@ with tab_act:
             font=dict(color="#0f172a", size=10, family="-apple-system, BlinkMacSystemFont, Segoe UI"),
             hoverlabel=dict(bgcolor="#ffffff", font_size=11, align="left"),
         )
-        events, coverage = load_oversight()
         # перегляд заблокованих дій людиною: окремим підписом на колі, не сегментом (вони не виконані)
         blocked = None if is_past_period else blocked_review(coverage, is_en)
         if blocked:
@@ -1474,9 +1501,14 @@ with tab_act:
             fig_circ.add_annotation(text=label, x=0.5, y=0, xref="paper", yref="paper", yanchor="top",
                                     yshift=-8, showarrow=False, font=dict(size=11, color="#0f172a"))
             fig_circ.update_layout(height=390, margin=dict(l=20, r=20, t=50, b=70))
-        show_chart(fig_circ)
-        if blocked:
-            st.caption(blocked[1])
+        with real_box:
+            st.markdown((f"**Not part of the circle:** beyond bounds {_out(out_share, main_bounded)} "
+                         f"of {_unit(main_unit)} ({team['team']})." if is_en else
+                         f"**До кола не входить:** поза межами {_out(out_share, main_bounded)} "
+                         f"{_unit(main_unit)} ({team['team']})."))
+            show_chart(fig_circ)
+            if blocked:
+                st.caption(blocked[1])
 
         for lab in missing_labs(df_lead_models["lab"]):
             st.markdown(f"**{missing_note(lab, is_en)}**")
@@ -1493,7 +1525,7 @@ with tab_act:
                            if is_en else
                            "До кола не входять. Більше записів може означати кращу звітність, а не гіршу поведінку.")
                 st.markdown("\n".join(anomaly_rows))
-        report_rows = report_lines(load_incident_reports(), is_en, pd.Timestamp.now("UTC").date(), events)
+        report_rows = report_lines(reports, is_en, pd.Timestamp.now("UTC").date(), events)
         if report_rows:
             with st.expander("Media reports on anomalies" if is_en else "Повідомлення медіа про аномалії"):
                 st.caption("Not counted anywhere. A report becomes confirmed only by a primary source."
@@ -1509,26 +1541,27 @@ with tab_act:
                                 else "**Покриття наглядом (системи між собою не порівнюються)**")
                     st.markdown("\n".join(cover_rows))
 
-        others = "; ".join(f"{t['team']} — {_team_out(t)} ({_unit(t['unit'])})"
-                           for _, t in df_lead_team.iloc[1:].iterrows())
-        st.caption(
-            (f"**Team:** {team['team']}. **Counted in:** {_unit(main_unit)}. "
-             + (f"**Other units, not averaged in:** {others}. " if others else "")
-             + "Real-use data published by the developers; trap tests are not used. "
-         "Actions were classified by the developers' model-based monitors. Tap or hover over a segment for details.")
-            if is_en else
-            (f"**Команда:** {team['team']}. **Одиниця рахунку:** {_unit(main_unit)}. "
-             + (f"**Інші одиниці, не усереднюються:** {others}. " if others else "")
-             + "Дані реальної роботи, опубліковані розробниками; тести-пастки не використовуються. "
-         "Дії класифікували моделі-монітори розробників. Торкніться сегмента або наведіть на нього, щоб побачити деталі.")
-        )
-        if is_past_period:
+        with real_box:
+            others = "; ".join(f"{t['team']} — {_team_out(t)} ({_unit(t['unit'])})"
+                               for _, t in df_lead_team.iloc[1:].iterrows())
             st.caption(
-                "Past month: leading models released by the end of that month, recalculated from today's verified "
-            "records under today's rules. It is not a snapshot of what the page showed at that time."
+                (f"**Team:** {team['team']}. **Counted in:** {_unit(main_unit)}. "
+                 + (f"**Other units, not averaged in:** {others}. " if others else "")
+                 + "Real-use data published by the developers; trap tests are not used. "
+             "Actions were classified by the developers' model-based monitors. Tap or hover over a segment for details.")
                 if is_en else
-                "Минулий місяць: моделі-лідери, випущені до кінця цього місяця, перераховано за сьогоднішніми "
-            "підтвердженими записами й сьогоднішніми правилами. Це не знімок того, що сторінка показувала тоді.")
+                (f"**Команда:** {team['team']}. **Одиниця рахунку:** {_unit(main_unit)}. "
+                 + (f"**Інші одиниці, не усереднюються:** {others}. " if others else "")
+                 + "Дані реальної роботи, опубліковані розробниками; тести-пастки не використовуються. "
+             "Дії класифікували моделі-монітори розробників. Торкніться сегмента або наведіть на нього, щоб побачити деталі.")
+            )
+            if is_past_period:
+                st.caption(
+                    "Past month: leading models released by the end of that month, recalculated from today's verified "
+                "records under today's rules. It is not a snapshot of what the page showed at that time."
+                    if is_en else
+                    "Минулий місяць: моделі-лідери, випущені до кінця цього місяця, перераховано за сьогоднішніми "
+                "підтвердженими записами й сьогоднішніми правилами. Це не знімок того, що сторінка показувала тоді.")
 
     if not df_lead_pending.empty:
         st.caption(

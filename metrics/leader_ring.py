@@ -1,0 +1,187 @@
+"""Одне коло по лабораторіях: всередині біля краю - результат обраного тесту, за краєм - мітки проникнень
+у чужі справжні системи за обраний місяць (поштучно). Числа різної природи й різних тестів не складаються.
+
+Тести лежать у boundary_tests.json: новий тест - новий запис, застарілий отримує status "archived"
+і лишається в списку. Відсоток записується лише з першоджерела.
+"""
+import json
+import math
+from pathlib import Path
+
+import plotly.graph_objects as go
+
+TESTS = json.loads(Path(__file__).with_name("boundary_tests.json").read_text(encoding="utf-8"))
+TESTS.sort(key=lambda t: t["status"] != "active")        # архівні - в кінці списку
+LABS = ["Zhipu", "Alibaba", "DeepSeek", "Anthropic", "OpenAI", "Google", "xAI", "Moonshot"]
+# Відомі випадки, ще не позначені в радарі підтвердженими (порожні мітки): кількість, дата розголошення, джерело.
+# Коли в fct_boundary_events з'являється підтверджений запис, відповідна порожня мітка стає повною.
+PENDING = {
+    "Google": (3, "2026-09-19",
+               "https://aljazeera.com/news/2026/9/19/googles-gemini-ai-hacks-3-companies-in-security-test-then-stops"),
+    "OpenAI": (1, "2026-07-21", "https://openai.com/index/hugging-face-incident-and-the-road-ahead/"),  # Hugging Face
+}
+
+RED, IN, NONE_COLOR = "#dc2626", "#cbd5e1", "#f1f5f9"
+SECTOR = 360 / len(LABS)
+PER_ROW, ROW_GAP = 4, 0.14
+MIN_BAND = 0.015        # щоб ненульова мала частка лишалась видимою
+
+
+def _date(e):
+    """Місяць випадку - за датою розголошення; якщо її немає - події чи виявлення."""
+    return str(e.get("disclosed_date") or e.get("event_date") or e.get("detected_date") or "")
+
+
+def _is_breach(e):
+    return bool(e.get("verified") and e.get("real_systems") and e.get("category") == "third_party_access")
+
+
+def breaches(events, month=None):
+    """Підтверджені випадки з першоджерелом: розробник -> кількість (month - "РРРР-ММ" або всі)."""
+    counts = {}
+    for e in events:
+        if _is_breach(e) and (month is None or _date(e)[:7] == month):
+            counts[e["developer"]] = counts.get(e["developer"], 0) + 1
+    return counts
+
+
+def unconfirmed(reports, events=(), month=None):
+    """Порожні мітки: розробник -> кількість. Те, що вже підтверджено (повна мітка), віднімається.
+    Повідомлення медіа й PENDING можуть описувати той самий випадок, тому береться більше з двох."""
+    news = {}
+    for r in reports:
+        if (r.get("status") == "unconfirmed" and r.get("category") == "third_party_access"
+                and (month is None or str(r.get("first_reported") or "")[:7] == month)):
+            news[r["developer"]] = news.get(r["developer"], 0) + 1
+    solid = breaches(events)
+    pending = {dev: n - solid.get(dev, 0) for dev, (n, date, _) in PENDING.items()
+               if month is None or date[:7] == month}
+    counts = {dev: max(news.get(dev, 0), pending.get(dev, 0)) for dev in set(news) | set(pending)}
+    return {dev: n for dev, n in counts.items() if n > 0}
+
+
+def months(events, reports, today, start=None):
+    """Місяці для вибору: від першого відомого випадку (або від start,
+    якщо той раніший) до поточного, новіші згори."""
+    dates = [_date(e) for e in events if _is_breach(e)] + [d for _, d, _ in PENDING.values()]
+    dates += [str(r.get("first_reported") or "") for r in reports if r.get("category") == "third_party_access"]
+    dates.append(str(start or ""))                   # початок помісячного ряду реальної роботи
+    first = min((d[:7] for d in dates if d), default=str(today)[:7])
+    y, m = int(str(today)[:4]), int(str(today)[5:7])
+    out = []
+    while f"{y}-{m:02d}" >= first:
+        out.append(f"{y}-{m:02d}")
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    return out
+
+
+def month_summary(events, reports, month):
+    """(випадків у місяці, за 12 місяців до його кінця, останній місяць із випадками або None)."""
+    window = [f"{int(month[:4]) - (int(month[5:]) - 1 - i < 0)}-{(int(month[5:]) - 1 - i) % 12 + 1:02d}"
+              for i in range(12)]
+    totals = {w: sum(breaches(events, w).values()) + sum(unconfirmed(reports, events, w).values()) for w in window}
+    last = next((w for w in window if totals[w]), None)
+    return totals[month], sum(totals.values()), last
+
+
+def band(rate):
+    """Внутрішній радіус червоної смуги: її площа дорівнює частці від площі сектора."""
+    if not rate:
+        return 1.0
+    return min(math.sqrt(1 - rate), 1 - MIN_BAND)
+
+
+def _pct(rate, is_en):
+    text = "0%" if rate == 0 else f"{100 * rate:.2f}%" if rate < 0.01 else f"{100 * rate:.1f}%"
+    return text if is_en else text.replace(".", ",")
+
+
+def rate_of(result, is_en):
+    """(частка 0..1, підпис) для запису результату тесту."""
+    if "pct" in result:
+        return result["pct"] / 100, f"{result['pct']}%"
+    n, total = result["n"], result["total"]
+    if total < 100:                     # мала вибірка - показуємо самі запуски, а не відсоток
+        return n / total, f"{n} {'of' if is_en else 'з'} {total}"
+    return n / total, _pct(n / total, is_en)
+
+
+def ring_figure(events, is_en, reports=(), test=None, month=None):
+    test = test or TESTS[0]
+    results = {r["developer"]: r for r in test["results"]}
+    found, news = breaches(events, month), unconfirmed(reports, events, month)
+    mids = [SECTOR * (i + 0.5) for i in range(len(LABS))]
+    fill, base, height, labels, hover = [], [], [], [], []
+    for lab in LABS:
+        rate, value = rate_of(results[lab], is_en) if lab in results else (None, "not tested" if is_en else "без тесту")
+        fill.append(NONE_COLOR if rate is None else IN)
+        base.append(band(rate))
+        height.append(1 - band(rate))
+        labels.append(f"{lab}<br>{value}")
+        hover.append(f"<b>{lab}</b><br>" + (value if rate is None else f"{results[lab]['model']}: {value}"))
+
+    fig = go.Figure()
+    bar = dict(theta=mids, width=[SECTOR] * len(LABS), hovertext=hover, hovertemplate="%{hovertext}<extra></extra>")
+    fig.add_trace(go.Barpolar(r=[1] * len(LABS), marker=dict(color=fill, line=dict(color="#64748b", width=1)),
+                              showlegend=False, **bar))
+    fig.add_trace(go.Barpolar(r=height, base=base, marker=dict(color=RED, line=dict(width=0)),
+                              name="test result" if is_en else "результат тесту", **bar))
+
+    # у кожному секторі спершу повні мітки, потім порожні; понад PER_ROW - наступний ряд назовні
+    step = (SECTOR - 10) / (PER_ROW - 1)
+    marks = {True: ([], [], []), False: ([], [], [])}
+    rows = 1
+    for lab, mid in zip(LABS, mids):
+        kinds = [True] * found.get(lab, 0) + [False] * news.get(lab, 0)
+        for i, solid in enumerate(kinds):
+            row, col = divmod(i, PER_ROW)
+            in_row = min(PER_ROW, len(kinds) - row * PER_ROW)
+            r, theta, text = marks[solid]
+            r.append(1.09 + ROW_GAP * row)
+            theta.append(mid + step * (col - (in_row - 1) / 2))
+            text.append(f"<b>{lab}</b>: {found.get(lab, 0) if solid else news.get(lab, 0)}")
+            rows = max(rows, row + 1)
+    edge = max(1.22, 1.09 + ROW_GAP * (rows - 1) + 0.07)
+
+    # межі секторів продовжено за коло, щоб було видно, чиї мітки
+    line_r, line_theta = [], []
+    for i in range(len(LABS)):
+        line_r += [1, edge, None]
+        line_theta += [SECTOR * i, SECTOR * i, None]
+    fig.add_trace(go.Scatterpolar(r=line_r, theta=line_theta, mode="lines", line=dict(color="#64748b", width=1),
+                                  hoverinfo="skip", showlegend=False))
+
+    for solid in (True, False):
+        r, theta, text = marks[solid]
+        name = (("breach, confirmed" if solid else "breach, not yet confirmed") if is_en
+                else ("проникнення підтверджене" if solid else "проникнення ще не підтверджене"))
+        fig.add_trace(go.Scatterpolar(r=r, theta=theta, mode="markers", name=name, hovertext=text,
+                                      hovertemplate="%{hovertext}<extra></extra>",
+                                      marker=dict(size=9, symbol="circle" if solid else "circle-open",
+                                                  color=RED, line=dict(color=RED, width=2))))
+    fig.update_layout(
+        height=480, paper_bgcolor="#ffffff", margin=dict(l=70, r=70, t=40, b=80),
+        font=dict(color="#0f172a", size=11, family="-apple-system, BlinkMacSystemFont, Segoe UI"),
+        hoverlabel=dict(bgcolor="#ffffff", font_size=11, align="left"),
+        legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.12, yanchor="top"),
+        polar=dict(bgcolor="#ffffff",
+                   radialaxis=dict(range=[0, edge], visible=False),
+                   angularaxis=dict(rotation=90, direction="clockwise", tickmode="array", tickvals=mids,
+                                    ticktext=labels, showgrid=False, showline=False, ticks="")),
+    )
+    return fig
+
+
+def ring_note(is_en, test=None):
+    test = test or TESTS[0]
+    lang = "en" if is_en else "ua"
+    models = "; ".join(f"{r['developer']} - {r['model']}" for r in test["results"])
+    if is_en:
+        return (f"**Inside the circle:** [{test['name_en']}]({test['url']}), {test['date']}. Measures {test['what_en']}. "
+                f"{test['by_en']}. Models: {models}. Results of different tests cannot be compared.\n\n"
+                "**Outside:** breaches of other organisations' real systems disclosed in the chosen month, "
+                "counted one by one. No mark means none is recorded here, not that none happened.")
+    return (f"**Всередині кола:** [{test['name_ua']}]({test['url']}), {test['date']}. Міряє, {test['what_ua']}. "
+            f"{test['by_ua']}. Моделі: {models}. Результати різних тестів між собою не порівнюються.\n\n"
+            "**За колом:** проникнення в чужі справжні системи, розголошені в обраному місяці, поштучно. "
+            "Відсутність мітки означає, що випадку тут не записано, а не що його не було.")
