@@ -29,6 +29,7 @@ PENDING = {
 
 RED, IN, NONE_COLOR = "#dc2626", "#cbd5e1", "#f1f5f9"
 SECTOR = 360 / len(LABS)
+PER_ROW, ROW_GAP = 4, 0.14
 MIN_BAND = 0.015        # щоб ненульова мала частка лишалась видимою
 
 
@@ -87,20 +88,37 @@ def ring_figure(events, is_en, reports=()):
     fig.add_trace(go.Barpolar(r=height, base=base, marker=dict(color=RED, line=dict(width=0)),
                               name="share in the shared test" if is_en else "частка в тесті", **bar))
 
+    # у кожному секторі спершу повні мітки, потім порожні; понад PER_ROW - наступний ряд назовні
+    step = (SECTOR - 10) / (PER_ROW - 1)
+    marks = {True: ([], [], []), False: ([], [], [])}
+    rows = 1
+    for (lab, *_), mid in zip(LABS, mids):
+        kinds = [True] * found.get(lab, 0) + [False] * news.get(lab, 0)
+        for i, solid in enumerate(kinds):
+            row, col = divmod(i, PER_ROW)
+            in_row = min(PER_ROW, len(kinds) - row * PER_ROW)
+            r, theta, text = marks[solid]
+            r.append(1.09 + ROW_GAP * row)
+            theta.append(mid + step * (col - (in_row - 1) / 2))
+            text.append(f"<b>{lab}</b>: {found.get(lab, 0) if solid else news.get(lab, 0)}")
+            rows = max(rows, row + 1)
+    edge = max(1.22, 1.09 + ROW_GAP * (rows - 1) + 0.07)
+
+    # межі секторів продовжено за коло, щоб було видно, чиї мітки
+    line_r, line_theta = [], []
+    for i in range(len(LABS)):
+        line_r += [1, edge, None]
+        line_theta += [SECTOR * i, SECTOR * i, None]
+    fig.add_trace(go.Scatterpolar(r=line_r, theta=line_theta, mode="lines", line=dict(color="#64748b", width=1),
+                                  hoverinfo="skip", showlegend=False))
+
     for solid in (True, False):
-        r, theta, text = [], [], []
-        for (lab, *_), mid in zip(LABS, mids):
-            n = found.get(lab, 0) if solid else news.get(lab, 0)
-            step = min(7.0, (SECTOR - 8) / max(n, 1))
-            for k in range(n):
-                r.append(1.1)
-                theta.append(mid + step * (k - (n - 1) / 2))
-                text.append(f"<b>{lab}</b>: {n}")
+        r, theta, text = marks[solid]
         name = (("breach, confirmed" if solid else "breach, not yet confirmed") if is_en
                 else ("проникнення підтверджене" if solid else "проникнення ще не підтверджене"))
         fig.add_trace(go.Scatterpolar(r=r, theta=theta, mode="markers", name=name, hovertext=text,
                                       hovertemplate="%{hovertext}<extra></extra>",
-                                      marker=dict(size=10, symbol="circle" if solid else "circle-open",
+                                      marker=dict(size=9, symbol="circle" if solid else "circle-open",
                                                   color=RED, line=dict(color=RED, width=2))))
     fig.update_layout(
         height=480, paper_bgcolor="#ffffff", margin=dict(l=70, r=70, t=40, b=80),
@@ -108,7 +126,7 @@ def ring_figure(events, is_en, reports=()):
         hoverlabel=dict(bgcolor="#ffffff", font_size=11, align="left"),
         legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.12, yanchor="top"),
         polar=dict(bgcolor="#ffffff",
-                   radialaxis=dict(range=[0, 1.17], visible=False),
+                   radialaxis=dict(range=[0, edge], visible=False),
                    angularaxis=dict(rotation=90, direction="clockwise", tickmode="array", tickvals=mids,
                                     ticktext=labels, showgrid=False, showline=False, ticks="")),
     )

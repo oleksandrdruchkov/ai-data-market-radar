@@ -21,7 +21,7 @@ def test_band_area_equals_share():
 
 def test_figure_marks():
     fig = ring_figure([ev("Anthropic")] * 4, False)
-    solid, press = fig.data[2], fig.data[3]
+    solid, press = fig.data[3], fig.data[4]
     assert len(solid.r) == 4 and len(press.r) == 4     # Google 3 + OpenAI 1
     assert len(fig.data[0].theta) == len(LABS)
 
@@ -32,3 +32,10 @@ def test_unconfirmed_news():
     reports = [rep("xAI"), rep("xAI", status="confirmed"), rep("xAI", category="goal_drift"), rep("Google")]
     assert unconfirmed(reports) == {"xAI": 1, "Google": 3, "OpenAI": 1}
     assert "OpenAI" not in unconfirmed([], [ev("OpenAI")])      # підтверджено - кружечок замальований
+
+
+def test_many_marks_go_to_next_row_without_overlap():
+    fig = ring_figure([ev("Google")] * 2 + [ev("Anthropic")] * 9, False)
+    points = [(round(r, 3), round(t, 3)) for trace in fig.data[3:5] for r, t in zip(trace.r, trace.theta)]
+    assert len(points) == len(set(points)) == 9 + 2 + 1 + 1        # Anthropic, Google повні + порожня, OpenAI
+    assert max(r for r, _ in points) < fig.layout.polar.radialaxis.range[1]
