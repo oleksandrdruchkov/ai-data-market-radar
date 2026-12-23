@@ -6,6 +6,7 @@ metrics/oversight_view.py
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 
@@ -68,20 +69,49 @@ STATUS = {"unconfirmed": ("unconfirmed", "непідтверджено"), "confi
 STALE_DAYS = 90
 
 
-def report_lines(rows: list[dict], is_en: bool, today: date) -> list[str]:
-    """Повідомлення медіа з їхніми статусами, новіші зверху. Нікуди не додаються й не рахуються."""
+def name_key(name: str) -> str:
+    """Ключ для порівняння назв моделей: «E1M1» у медіа і «EIM1» у першоджерелі - та сама модель."""
+    n = re.sub(r"[^a-z0-9.]+", " ", (name or "").lower())
+    n = re.sub(r"\b(an?|early|checkpoint|snapshot|version|of|the|claude|openai)\b", " ", n)
+    return " ".join(n.split()).replace("1", "i")
+
+
+def report_cards(rows: list[dict]) -> list[list[dict]]:
+    """Одна картка - одна стаття (спільне посилання) про ту саму модель; прояви лишаються окремими записами."""
+    cards: list[list[dict]] = []
+    for r in rows:
+        urls = {x["url"] for x in r["links"]}
+        same = [c for c in cards if any(
+            o["developer"].lower() == r["developer"].lower() and name_key(o["model_name"]) == name_key(r["model_name"])
+            and urls & {x["url"] for x in o["links"]} for o in c)]
+        cards = [c for c in cards if c not in same] + [sum(same, []) + [r]]
+    return cards
+
+
+def report_lines(rows: list[dict], is_en: bool, today: date, events: list[dict] = ()) -> list[str]:
+    """Картки повідомлень медіа, новіші зверху; у кожного прояву свій статус. Нікуди не додаються й не рахуються."""
     lang = 0 if is_en else 1
+    primary = {e.get("id"): e["model_name"] for e in events}
+    newest = lambda card: max(str(r["first_reported"])[:10] for r in card)
     out = []
-    for r in sorted(rows, key=lambda r: str(r["first_reported"]), reverse=True):
-        first = str(r["first_reported"])[:10]
-        marks = [STATUS[r["status"]][lang]]
-        if r.get("developer_denies"):
-            marks.append("developer denies" if is_en else "розробник заперечує")
-        if r["status"] == "unconfirmed" and (today - date.fromisoformat(first)).days > STALE_DAYS:
-            marks.append("long unconfirmed" if is_en else "давно без підтвердження")
-        links = ", ".join(f"[{x['outlet']}]({x['url']})" for x in r["links"])
-        text = r["links"][0]["title"] if is_en else f"{r['developer']}: {r['summary_ua']}"
-        out.append(f"- **{'; '.join(marks)}** ({TYPES[r['category']][lang]}, {first}) — {text} {links}")
+    for card in sorted(report_cards(rows), key=newest, reverse=True):
+        # назва моделі - як у першоджерелі, якщо хоч один прояв ним підтверджено
+        name = next((primary[r["confirmed_event_id"]] for r in card if r.get("confirmed_event_id") in primary),
+                    card[0]["model_name"])
+        links = {x["url"]: x for r in card for x in r["links"]}
+        shown = ", ".join(f"[{x['outlet']}]({x['url']})" for x in links.values())
+        title = next(iter(links.values()))["title"] if is_en else ""
+        who = card[0]["developer"] + ("" if "unnamed" in name.lower() else f", {name}")
+        out.append(f"- **{who}** ({newest(card)}){' — ' + title if title else ''} {shown}")
+        for r in sorted(card, key=lambda r: r["status"] != "confirmed"):
+            first = str(r["first_reported"])[:10]
+            marks = [STATUS[r["status"]][lang]]
+            if r.get("developer_denies"):
+                marks.append("developer denies" if is_en else "розробник заперечує")
+            if r["status"] == "unconfirmed" and (today - date.fromisoformat(first)).days > STALE_DAYS:
+                marks.append("long unconfirmed" if is_en else "давно без підтвердження")
+            text = "" if is_en else f": {r['summary_ua']}"
+            out.append(f"    - **{'; '.join(marks)}** ({TYPES[r['category']][lang]}){text}")
     return out
 
 

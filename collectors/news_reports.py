@@ -28,6 +28,7 @@ from core import BaseCollector, RawItem, Skip
 from core.db import iso, utcnow
 from collectors import system_cards as sc
 from collectors import boundary_events as be
+from metrics.oversight_view import name_key
 
 PROMPT_VERSION = "news_v1"
 SINCE = "2026-12-01"
@@ -155,7 +156,7 @@ def same_case(r: dict, day: str, row: dict) -> bool:
     """Та сама картка: розробник і тип ті самі, близькі дати, моделі названо однаково або одну не названо."""
     if row["developer"].lower() != r["developer"].lower() or row["category"] != r["category"]:
         return False
-    a, b = be.model_core(r["model_name"]), be.model_core(row["model_name"])
+    a, b = name_key(r["model_name"]), name_key(row["model_name"])
     if a != b and "unnamed" not in a and "unnamed" not in b:
         return False
     return abs((date.fromisoformat(day) - date.fromisoformat(str(row["first_reported"])[:10])).days) <= MERGE_DAYS
