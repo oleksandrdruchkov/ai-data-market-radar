@@ -189,3 +189,12 @@ def test_drift_without_outside_harm_is_saved_and_separate_reports_both_count(db,
     be.BoundaryEvents(db=db, llm=ScriptedLlm(db, {"m1": found, "m2": found})).run()
     rows = [r for r in db.select("fct_boundary_events") if r["category"] == "goal_drift"]
     assert len(rows) == 2 and all(r["verified"] for r in rows)
+
+
+def test_moved_quote_mark_does_not_reject_quote_but_changed_word_does():
+    text = be.normalize("“On their own initiative, the agents trained a model and called it their ‘daughter,’” "
+                        "per the blog.")
+    assert be.found("“On their own initiative, the agents trained a model and called it their ‘daughter,’ "
+                    "per the blog.”", text)
+    assert not be.found("On their own initiative, the agents trained a model and called it their son, per the blog.",
+                        text)
