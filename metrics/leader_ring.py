@@ -60,10 +60,12 @@ def unconfirmed(reports, events=(), month=None):
     return {dev: n for dev, n in counts.items() if n > 0}
 
 
-def months(events, reports, today):
-    """Місяці для вибору: від першого відомого випадку до поточного, новіші згори."""
+def months(events, reports, today, start=None):
+    """Місяці для вибору: від першого відомого випадку (або від start,
+    якщо той раніший) до поточного, новіші згори."""
     dates = [_date(e) for e in events if _is_breach(e)] + [d for _, d, _ in PENDING.values()]
     dates += [str(r.get("first_reported") or "") for r in reports if r.get("category") == "third_party_access"]
+    dates.append(str(start or ""))                   # початок помісячного ряду реальної роботи
     first = min((d[:7] for d in dates if d), default=str(today)[:7])
     y, m = int(str(today)[:4]), int(str(today)[5:7])
     out = []

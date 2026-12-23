@@ -1343,7 +1343,8 @@ with tab_act:
                 return f"{(MONTHS_EN if is_en else MONTHS_UA)[int(p[5:7]) - 1]} {p[:4]}"
 
             month = st.selectbox("Breaches: month disclosed" if is_en else "Проникнення: місяць розголошення",
-                                 months(events, reports, pd.Timestamp.now("UTC").date()),
+                                 months(events, reports, pd.Timestamp.now("UTC").date(),
+                                        min(df_lead_team["period"].astype(str)) if "period" in df_lead_team.columns else None),
                                  format_func=_month_label, key="ring_month")
             show_chart(ring_figure(events, is_en, reports, test, month))
             in_month, in_year, last = month_summary(events, reports, month)

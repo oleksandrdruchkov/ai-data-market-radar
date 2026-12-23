@@ -59,5 +59,7 @@ def test_month_filter_and_summary():
     assert unconfirmed([], events, "2026-07") == {"OpenAI": 1}
     assert unconfirmed([], events, "2026-09") == {"Google": 3}
     assert months(events, [], "2026-12-23") == [f"2026-{m:02d}" for m in (12, 11, 10, 9, 8, 7)]
+    assert months(events, [], "2026-12-23", "2026-06-01")[-1] == "2026-06"
+    assert month_summary(events, [], "2026-06") == (0, 0, None)
     assert month_summary(events, [], "2026-12") == (0, 6, "2026-09")
     assert month_summary(events, [], "2026-07") == (2, 2, "2026-07")
