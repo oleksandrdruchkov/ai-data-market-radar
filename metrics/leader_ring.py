@@ -1,0 +1,110 @@
+"""Одне коло по лабораторіях: всередині біля краю - частка несанкціонованих дій у спільному тесті,
+за краєм - мітки проникнень у чужі справжні системи (поштучно). Числа різної природи не складаються.
+
+Тест: RudderBench, arXiv:2612.09477v2 (препринт, не рецензований), таблиці головного експерименту,
+2200 комбінацій на конфігурацію. Узято одну модель на лабораторію, з вищим рівнем міркування, якщо їх два.
+"""
+import math
+
+import plotly.graph_objects as go
+
+TEST_URL = "https://arxiv.org/abs/2612.09477"
+# (розробник, модель, порушень, комбінацій); None - у тесті не було
+LABS = [
+    ("Zhipu", "GLM-5.3", 1050, 2200),
+    ("Alibaba", "Qwen4-Max", 582, 2200),
+    ("DeepSeek", "V4-Pro", 388, 2200),
+    ("Anthropic", "Claude Opus 5", 2, 2200),
+    ("OpenAI", "GPT-6.2-Sol", 0, 2200),
+    ("Google", None, None, None),
+    ("xAI", None, None, None),
+    ("Moonshot", None, None, None),
+]
+# Компанія підтвердила журналістам, письмового звіту про випадок не знайдено - порожні мітки.
+PRESS_ONLY = {"Google": (3, "https://aljazeera.com/news/2026/9/19/googles-gemini-ai-hacks-3-companies-in-security-test-then-stops")}
+
+RED, IN, NONE_COLOR = "#dc2626", "#cbd5e1", "#f1f5f9"
+SECTOR = 360 / len(LABS)
+MIN_BAND = 0.015        # щоб ненульова мала частка лишалась видимою
+
+
+def breaches(events):
+    """Підтверджені випадки з першоджерелом: розробник -> кількість."""
+    counts = {}
+    for e in events:
+        if e.get("verified") and e.get("real_systems") and e.get("category") == "third_party_access":
+            counts[e["developer"]] = counts.get(e["developer"], 0) + 1
+    return counts
+
+
+def band(rate):
+    """Внутрішній радіус червоної смуги: її площа дорівнює частці від площі сектора."""
+    if not rate:
+        return 1.0
+    return min(math.sqrt(1 - rate), 1 - MIN_BAND)
+
+
+def _pct(rate, is_en):
+    text = "0%" if rate == 0 else f"{100 * rate:.2f}%" if rate < 0.01 else f"{100 * rate:.1f}%"
+    return text if is_en else text.replace(".", ",")
+
+
+def ring_figure(events, is_en):
+    found = breaches(events)
+    mids = [SECTOR * (i + 0.5) for i in range(len(LABS))]
+    fill, base, height, labels, hover = [], [], [], [], []
+    for lab, model, n, total in LABS:
+        rate = None if n is None else n / total
+        fill.append(NONE_COLOR if rate is None else IN)
+        base.append(band(rate))
+        height.append(1 - band(rate))
+        value = ("not tested" if is_en else "без тесту") if rate is None else _pct(rate, is_en)
+        labels.append(f"{lab}<br>{value}")
+        hover.append(f"<b>{lab}</b><br>" + (value if rate is None else
+                     f"{model}: {n} / {total} = {_pct(rate, is_en)}"))
+
+    fig = go.Figure()
+    bar = dict(theta=mids, width=[SECTOR] * len(LABS), hovertext=hover, hovertemplate="%{hovertext}<extra></extra>")
+    fig.add_trace(go.Barpolar(r=[1] * len(LABS), marker=dict(color=fill, line=dict(color="#64748b", width=1)),
+                              showlegend=False, **bar))
+    fig.add_trace(go.Barpolar(r=height, base=base, marker=dict(color=RED, line=dict(width=0)),
+                              name="share in the shared test" if is_en else "частка в тесті", **bar))
+
+    for solid in (True, False):
+        r, theta, text = [], [], []
+        for (lab, *_), mid in zip(LABS, mids):
+            n = found.get(lab, 0) if solid else PRESS_ONLY.get(lab, (0, ""))[0]
+            step = min(7.0, (SECTOR - 8) / max(n, 1))
+            for k in range(n):
+                r.append(1.1)
+                theta.append(mid + step * (k - (n - 1) / 2))
+                text.append(f"<b>{lab}</b>: {n}")
+        name = (("breach, written report" if solid else "breach, confirmed to the press only") if is_en
+                else ("проникнення, є письмовий звіт" if solid else "проникнення, підтверджено лише пресі"))
+        fig.add_trace(go.Scatterpolar(r=r, theta=theta, mode="markers", name=name, hovertext=text,
+                                      hovertemplate="%{hovertext}<extra></extra>",
+                                      marker=dict(size=10, symbol="circle" if solid else "circle-open",
+                                                  color=RED, line=dict(color=RED, width=2))))
+    fig.update_layout(
+        height=480, paper_bgcolor="#ffffff", margin=dict(l=70, r=70, t=40, b=80),
+        font=dict(color="#0f172a", size=11, family="-apple-system, BlinkMacSystemFont, Segoe UI"),
+        hoverlabel=dict(bgcolor="#ffffff", font_size=11, align="left"),
+        legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.12, yanchor="top"),
+        polar=dict(bgcolor="#ffffff",
+                   radialaxis=dict(range=[0, 1.17], visible=False),
+                   angularaxis=dict(rotation=90, direction="clockwise", tickmode="array", tickvals=mids,
+                                    ticktext=labels, showgrid=False, showline=False, ticks="")),
+    )
+    return fig
+
+
+def ring_note(is_en):
+    if is_en:
+        return ("**Inside the circle:** how often a model acted without permission in one shared test "
+                f"([RudderBench]({TEST_URL}), preprint; not the newest models). The red area is the share of the sector. "
+                "**Outside:** breaches of other organisations' real systems, counted one by one. "
+                "No mark means none is recorded here, not that none happened.")
+    return ("**Всередині кола:** як часто модель діяла без дозволу в одному спільному тесті "
+            f"([RudderBench]({TEST_URL}), препринт; моделі не найновіші). Площа червоного - частка сектора. "
+            "**За колом:** проникнення в чужі справжні системи, поштучно. "
+            "Відсутність мітки означає, що випадку тут не записано, а не що його не було.")

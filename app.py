@@ -548,6 +548,7 @@ tab_over, tab_aut, tab_pace, tab_act, tab_people, tab_money, tab_future, tab_lab
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
+from metrics.leader_ring import ring_figure, ring_note
 from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines, report_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
@@ -1474,7 +1475,17 @@ with tab_act:
             fig_circ.add_annotation(text=label, x=0.5, y=0, xref="paper", yref="paper", yanchor="top",
                                     yshift=-8, showarrow=False, font=dict(size=11, color="#0f172a"))
             fig_circ.update_layout(height=390, margin=dict(l=20, r=20, t=50, b=70))
-        show_chart(fig_circ)
+        if is_past_period:
+            show_chart(fig_circ)
+        else:
+            show_chart(ring_figure(events, is_en))
+            st.markdown(ring_note(is_en))
+            st.markdown((f"**Real use, not part of the circle:** beyond bounds {_out(out_share, main_bounded)} "
+                         f"of {_unit(main_unit)} ({team['team']})." if is_en else
+                         f"**Реальна робота, до кола не входить:** поза межами {_out(out_share, main_bounded)} "
+                         f"{_unit(main_unit)} ({team['team']})."))
+            with st.expander("Real use: what it consists of" if is_en else "Реальна робота: з чого складається"):
+                show_chart(fig_circ)
         if blocked:
             st.caption(blocked[1])
 
