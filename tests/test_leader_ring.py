@@ -74,3 +74,13 @@ def test_app_imports_are_not_overwritten():
             if isinstance(n, ast.ImportFrom) and n.module == "metrics.leader_ring" for a in n.names}
     stored = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
     assert ring and not ring & stored
+
+
+def test_real_work_is_a_label_under_the_lab_not_an_area():
+    from metrics.leader_ring import work_label
+    assert work_label(0.00032, False, False) == "у роботі 0,032%"
+    assert work_label(0.0001, True, True) == "at work <0.010%"
+    plain = ring_figure([], False)
+    marked = ring_figure([], False, work={"Anthropic": work_label(0.00032, False, False)})
+    assert "0,032%" in str(marked.layout.polar.angularaxis.ticktext)
+    assert [list(t.r) for t in plain.data] == [list(t.r) for t in marked.data]

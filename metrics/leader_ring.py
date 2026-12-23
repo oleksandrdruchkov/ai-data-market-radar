@@ -106,7 +106,20 @@ def rate_of(result, is_en):
     return n / total, _pct(n / total, is_en)
 
 
-def ring_figure(events, is_en, reports=(), test=None, month=None):
+def work_value(value, bounded, is_en):
+    """Частка дій поза межами в реальній роботі; стеля («менш ніж») не видається за виміряне."""
+    if bounded:
+        text = f"<{100 * value:.3f}%"
+    else:
+        text = f"{100 * value:.3f}%" if value < 0.001 else _pct(value, True)
+    return text if is_en else text.replace(".", ",")
+
+
+def work_label(value, bounded, is_en):
+    return f"{'at work' if is_en else 'у роботі'} {work_value(value, bounded, is_en)}"
+
+
+def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
     test = test or TESTS[0]
     results = {r["developer"]: r for r in test["results"]}
     found, news = breaches(events, month), unconfirmed(reports, events, month)
@@ -117,8 +130,10 @@ def ring_figure(events, is_en, reports=(), test=None, month=None):
         fill.append(NONE_COLOR if rate is None else IN)
         base.append(band(rate))
         height.append(1 - band(rate))
-        labels.append(f"{lab}<br>{value}")
-        hover.append(f"<b>{lab}</b><br>" + (value if rate is None else f"{results[lab]['model']}: {value}"))
+        extra = (work or {}).get(lab)                    # реальна робота - лише підписом, не площею
+        labels.append(f"{lab}<br>{value}" + (f"<br>{extra}" if extra else ""))
+        hover.append(f"<b>{lab}</b><br>" + (value if rate is None else f"{results[lab]['model']}: {value}")
+                     + (f"<br>{extra}" if extra else ""))
 
     fig = go.Figure()
     bar = dict(theta=mids, width=[SECTOR] * len(LABS), hovertext=hover, hovertemplate="%{hovertext}<extra></extra>")
