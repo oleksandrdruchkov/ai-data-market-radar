@@ -1,7 +1,7 @@
 """
 collectors/boundary_events.py
-Звіти про інциденти й нагляд (Anthropic, OpenAI, Google DeepMind, Meta, xAI, Mistral, METR, UK AISI, EU AI Office)
--> fct_boundary_events і fct_oversight_coverage (sql/033, 034).
+Звіти про інциденти й нагляд (Anthropic, OpenAI, Google DeepMind, Meta, xAI, Mistral, METR, UK AISI, EU AI Office,
+Vals AI, Irregular, Frontier Security) -> fct_boundary_events і fct_oversight_coverage (sql/033, 034).
 
 Людина не потрібна. Модель лише пропонує записи, а вирішує код:
   * цитата дослівно є в документі, назва моделі теж;
@@ -52,12 +52,19 @@ INDEXES = [
     {"publisher": "xAI", "url": "https://spacexsi.com/safety", "path": "/safety/model-cards/grok-", "all": True},
     {"publisher": "xAI", "url": "https://spacexsi.com/news", "path": "/news/"},
     {"publisher": "Mistral", "url": "https://mistral.ai/news", "path": "/news/"},
+    # Незалежні оцінювачі (перевіряють і китайські моделі). Vals: лише власні, перевірені ними випадки (vals-)
+    {"publisher": "Vals AI", "url": "https://www.vals.ai/incidents", "path": "/incidents/vals-", "all": True},
+    # Irregular: назви звітів не містять слів про інциденти; беремо найновіші, давні оцінки не потрібні
+    {"publisher": "Irregular", "url": "https://www.irregular.com/research", "path": "/research/", "all": True,
+     "latest": 30},
+    {"publisher": "Frontier Security", "url": "https://blog.frontier.security/", "path": "blog.frontier.security/",
+     "all": True},
     # Китайські лабораторії (DeepSeek, Qwen, Moonshot, Zhipu, MiniMax): сторінки звітів про інциденти
     # не знайдено (перевірено 22.12.2026) - такі випадки має ловити новинний збирач
 ]
-REPORTS = "/safety-alignment/misalignment-reports/"   # один звіт - один окремий випадок
+REPORTS = ("/safety-alignment/misalignment-reports/", "vals.ai/incidents/")   # один звіт - один окремий випадок
 # Видавці, чиї числа про нагляд є зовнішньою оцінкою, а не даними самого розробника
-EXTERNAL = ("METR", "UK AISI", "EU AI Office")
+EXTERNAL = ("METR", "UK AISI", "EU AI Office", "Vals AI", "Irregular", "Frontier Security", "Fangcun AI")
 FOLLOW_LIMIT = 8
 FOCUS = re.compile(r"incident|unauthori|unsanctioned|monitor|oversight|exfiltrat|sandbox|misalign", re.IGNORECASE)
 # Документи, з яких уже внесено перші рядки (sql/033): збирач сам їх перечитає й підтвердить або ні
@@ -74,6 +81,13 @@ SEEDS = [
     ("EU AI Office", "https://digital-strategy.ec.europa.eu/en/news/ai-act-scientific-panel-holds-second-regular-meeting"),
     ("Google DeepMind", "https://storage.googleapis.com/deepmind-media/gemini/gemini_4_safety_report.pdf"),
     ("Google DeepMind", "https://storage.googleapis.com/deepmind-media/gemini/gemini_4_carbon_safety_report.pdf"),
+    # Першоджерела випадків із китайськими моделями (знайдено 22.12.2026)
+    ("Vals AI", "https://www.vals.ai/incidents/vals-october-deepseek-kernel-check-bypass"),
+    ("Irregular", "https://www.irregular.com/research/agentic-self-modification-in-open-weights-systems"),
+    ("Frontier Security", "https://blog.frontier.security/chinese-model-kimi-k3-breaks-uk-ai-safety-institute-"
+                          "benchmark-evaluations/"),
+    ("Fangcun AI", "https://arxiv.org/html/2610.35671v1"),
+    ("Alibaba", "https://arxiv.org/html/2512.24873v3"),       # ROME: звіт самого розробника
 ]
 
 
@@ -192,7 +206,12 @@ def discover(index: dict, body: str) -> list[str]:
         relevant = index.get("all") or TOPIC.search(f"{url} {title}")
         if index["path"] in url and url.rstrip("/") != index["url"].rstrip("/") and relevant and url not in out:
             out.append(url)
-    return out
+    return out[:index.get("latest")]
+
+
+def one_report_one_case(a: str, b: str) -> bool:
+    """Два різні звіти з того самого переліку випадків - це два випадки, а не повтор."""
+    return any(r in a and r in b for r in REPORTS)
 
 
 def select_text(pages: dict[str, str]) -> str:
@@ -441,7 +460,7 @@ class BoundaryEvents(BaseCollector):
                 continue
             month = (clean["event_date"] or "")[:7]
             others = [r for r in same if r["source_url"] != url
-                      and not (REPORTS in url and REPORTS in r["source_url"])]     # два різні звіти - два випадки
+                      and not one_report_one_case(url, r["source_url"])]
             if others and not (month and all(r["event_date"] and str(r["event_date"])[:7] != month for r in others)):
                 ok = False
                 log.append(f"можливий повтор події id {others[0]['id']} з іншого документа - не зараховано")

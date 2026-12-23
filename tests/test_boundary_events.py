@@ -75,6 +75,23 @@ def test_misalignment_reports_are_taken_without_topic_filter():
     assert be.discover(idx, html) == ["https://openai.com/safety-alignment/misalignment-reports/unexpected-goal-drift/"]
 
 
+def test_independent_evaluators_are_discovered():
+    by = {i["publisher"]: i for i in be.INDEXES if i["publisher"] in ("Vals AI", "Irregular", "Frontier Security")}
+    vals = be.discover(by["Vals AI"], '<a href="/incidents/vals-x-bypass">x</a><a href="/incidents/openai-y">y</a>')
+    assert vals == ["https://www.vals.ai/incidents/vals-x-bypass"]
+    many = "".join(f'<a href="/research/post-{n}">p</a>' for n in range(40))
+    assert len(be.discover(by["Irregular"], many)) == 30
+    assert be.discover(by["Frontier Security"], '<a href="/kimi-post/">k</a>') == [
+        "https://blog.frontier.security/kimi-post/"]
+    assert set(by) <= set(be.EXTERNAL)
+
+
+def test_two_vals_cases_are_not_a_repeat():
+    base = "https://www.vals.ai/incidents/vals-"
+    assert be.one_report_one_case(base + "a", base + "b")
+    assert not be.one_report_one_case(base + "a", "https://metr.org/blog/x")
+
+
 @pytest.fixture()
 def db():
     base = ARGS + ["-v", "ON_ERROR_STOP=1", "-q"]
