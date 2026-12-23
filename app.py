@@ -290,7 +290,9 @@ h3 { font-size: 1.6rem !important; } h4 { font-size: 1.3rem !important; }
     .block-container { padding: 0 14px 2rem 14px !important; }
     [role="tablist"] { padding-right: 100px !important; }
     [role="tablist"]::before { display: none; }
-    .st-key-langbox { right: 28px; width: 70px; }
+    /* на телефоні вкладки прокручуються під перемикачем - даємо йому суцільне тло смуги */
+    .st-key-langbox { right: 28px; width: 70px; background: #1d1d1f; border-radius: 980px;
+                      box-shadow: 0 0 0 3px #1d1d1f, 11px 0 0 3px #1d1d1f; }
 }
 </style>
 """, unsafe_allow_html=True)
