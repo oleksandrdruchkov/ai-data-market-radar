@@ -84,3 +84,11 @@ def test_real_work_is_a_label_under_the_lab_not_an_area():
     marked = ring_figure([], False, work={"Anthropic": work_label(0.00032, False, False)})
     assert "0,032%" in str(marked.layout.polar.angularaxis.ticktext)
     assert [list(t.r) for t in plain.data] == [list(t.r) for t in marked.data]
+
+
+def test_every_test_explains_how_it_is_run():
+    from metrics.leader_ring import how_note
+    for t in TESTS:
+        for is_en in (False, True):
+            assert len(t["how"]["en" if is_en else "ua"]) == 5
+            assert how_note(is_en, t).count("\n") == 4

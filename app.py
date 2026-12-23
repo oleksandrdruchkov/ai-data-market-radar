@@ -548,7 +548,7 @@ tab_over, tab_aut, tab_pace, tab_act, tab_people, tab_money, tab_future, tab_lab
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
-from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, work_label, work_value
+from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, how_note, work_label, work_value
 from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines, report_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
@@ -1361,6 +1361,10 @@ with tab_act:
                          f"За {_month_label(month).lower()} випадків не записано{tail}. "
                          f"За 12 місяців усього: {in_year}."))
             st.markdown(ring_note(is_en, test))
+            how = how_note(is_en, test)
+            if how:
+                with st.expander("How this test is run" if is_en else "Як проводять цей тест"):
+                    st.markdown(how)
 
         # Реальна робота за обраний місяць (sql/027); немає місяця в ряду - немає й цифри.
         latest_period = None
