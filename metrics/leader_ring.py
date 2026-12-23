@@ -20,8 +20,12 @@ LABS = [
     ("xAI", None, None, None),
     ("Moonshot", None, None, None),
 ]
-# Непідтверджене з новин (порожні мітки): компанія відповіла журналістам, письмового звіту не знайдено.
-PRESS_ONLY = {"Google": (3, "https://aljazeera.com/news/2026/9/19/googles-gemini-ai-hacks-3-companies-in-security-test-then-stops")}
+# Відомі випадки, ще не позначені в радарі підтвердженими (порожні мітки). Коли в fct_boundary_events
+# з'являється підтверджений запис розробника, відповідна порожня мітка стає повною.
+PENDING = {
+    "Google": (3, "https://aljazeera.com/news/2026/9/19/googles-gemini-ai-hacks-3-companies-in-security-test-then-stops"),
+    "OpenAI": (1, "https://openai.com/index/hugging-face-incident-and-the-road-ahead/"),   # Hugging Face
+}
 
 RED, IN, NONE_COLOR = "#dc2626", "#cbd5e1", "#f1f5f9"
 SECTOR = 360 / len(LABS)
@@ -37,15 +41,17 @@ def breaches(events):
     return counts
 
 
-def unconfirmed(reports):
-    """Непідтверджені повідомлення з новин про проникнення: розробник -> кількість.
-    Для розробника з PRESS_ONLY береться лише той запис, щоб той самий випадок не порахувати двічі."""
-    counts = {}
+def unconfirmed(reports, events=()):
+    """Порожні мітки: розробник -> кількість. Те, що вже підтверджено (повна мітка), віднімається.
+    Повідомлення медіа й PENDING можуть описувати той самий випадок, тому береться більше з двох."""
+    news = {}
     for r in reports:
         if r.get("status") == "unconfirmed" and r.get("category") == "third_party_access":
-            counts[r["developer"]] = counts.get(r["developer"], 0) + 1
-    counts.update({dev: n for dev, (n, _) in PRESS_ONLY.items()})
-    return counts
+            news[r["developer"]] = news.get(r["developer"], 0) + 1
+    solid = breaches(events)
+    counts = {dev: max(news.get(dev, 0), PENDING.get(dev, (0, ""))[0] - solid.get(dev, 0))
+              for dev in set(news) | set(PENDING)}
+    return {dev: n for dev, n in counts.items() if n > 0}
 
 
 def band(rate):
@@ -61,7 +67,7 @@ def _pct(rate, is_en):
 
 
 def ring_figure(events, is_en, reports=()):
-    found, news = breaches(events), unconfirmed(reports)
+    found, news = breaches(events), unconfirmed(reports, events)
     mids = [SECTOR * (i + 0.5) for i in range(len(LABS))]
     fill, base, height, labels, hover = [], [], [], [], []
     for lab, model, n, total in LABS:
@@ -90,8 +96,8 @@ def ring_figure(events, is_en, reports=()):
                 r.append(1.1)
                 theta.append(mid + step * (k - (n - 1) / 2))
                 text.append(f"<b>{lab}</b>: {n}")
-        name = (("breach, confirmed" if solid else "breach, unconfirmed (from the news)") if is_en
-                else ("проникнення підтверджене" if solid else "проникнення непідтверджене (з новин)"))
+        name = (("breach, confirmed" if solid else "breach, not yet confirmed") if is_en
+                else ("проникнення підтверджене" if solid else "проникнення ще не підтверджене"))
         fig.add_trace(go.Scatterpolar(r=r, theta=theta, mode="markers", name=name, hovertext=text,
                                       hovertemplate="%{hovertext}<extra></extra>",
                                       marker=dict(size=10, symbol="circle" if solid else "circle-open",

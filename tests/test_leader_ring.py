@@ -30,4 +30,5 @@ def test_unconfirmed_news():
     def rep(dev, status="unconfirmed", category="third_party_access"):
         return {"developer": dev, "status": status, "category": category}
     reports = [rep("xAI"), rep("xAI", status="confirmed"), rep("xAI", category="goal_drift"), rep("Google")]
-    assert unconfirmed(reports) == {"xAI": 1, "Google": 3}
+    assert unconfirmed(reports) == {"xAI": 1, "Google": 3, "OpenAI": 1}
+    assert "OpenAI" not in unconfirmed([], [ev("OpenAI")])      # підтверджено - кружечок замальований
