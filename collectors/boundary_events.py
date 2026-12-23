@@ -254,9 +254,15 @@ def _same_url(url: str) -> str:
     return url.replace("://www.", "://").rstrip("/")
 
 
+def _words(text: str) -> str:
+    """Для звірки цитат: без пробілів і лапок (модель часто переставляє лапку відносно розділового знака)."""
+    return re.sub(r"[\"']", "", _squash(text))
+
+
 def found(quote: str | None, text: str) -> bool:
+    """Цитата є в тексті: слова й розділові знаки дослівно, лапки не враховуються."""
     q = normalize(quote or "")
-    return len(q) >= 15 and _squash(q) in _squash(text)
+    return len(q) >= 15 and _words(q) in _words(text)
 
 
 _MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september",
