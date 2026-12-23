@@ -22,7 +22,7 @@ def test_band_area_equals_share():
 def test_figure_marks():
     fig = ring_figure([ev("Anthropic")] * 4, False)
     solid, press = fig.data[2], fig.data[3]
-    assert len(solid.r) == 4 and len(press.r) == 3
+    assert len(solid.r) == 4 and len(press.r) == 4     # Google 3 + OpenAI 1
     assert len(fig.data[0].theta) == len(LABS)
 
 
