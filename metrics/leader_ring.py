@@ -20,7 +20,7 @@ LABS = [
     ("xAI", None, None, None),
     ("Moonshot", None, None, None),
 ]
-# Компанія підтвердила журналістам, письмового звіту про випадок не знайдено - порожні мітки.
+# Непідтверджене з новин (порожні мітки): компанія відповіла журналістам, письмового звіту не знайдено.
 PRESS_ONLY = {"Google": (3, "https://aljazeera.com/news/2026/9/19/googles-gemini-ai-hacks-3-companies-in-security-test-then-stops")}
 
 RED, IN, NONE_COLOR = "#dc2626", "#cbd5e1", "#f1f5f9"
@@ -37,6 +37,17 @@ def breaches(events):
     return counts
 
 
+def unconfirmed(reports):
+    """Непідтверджені повідомлення з новин про проникнення: розробник -> кількість.
+    Для розробника з PRESS_ONLY береться лише той запис, щоб той самий випадок не порахувати двічі."""
+    counts = {}
+    for r in reports:
+        if r.get("status") == "unconfirmed" and r.get("category") == "third_party_access":
+            counts[r["developer"]] = counts.get(r["developer"], 0) + 1
+    counts.update({dev: n for dev, (n, _) in PRESS_ONLY.items()})
+    return counts
+
+
 def band(rate):
     """Внутрішній радіус червоної смуги: її площа дорівнює частці від площі сектора."""
     if not rate:
@@ -49,8 +60,8 @@ def _pct(rate, is_en):
     return text if is_en else text.replace(".", ",")
 
 
-def ring_figure(events, is_en):
-    found = breaches(events)
+def ring_figure(events, is_en, reports=()):
+    found, news = breaches(events), unconfirmed(reports)
     mids = [SECTOR * (i + 0.5) for i in range(len(LABS))]
     fill, base, height, labels, hover = [], [], [], [], []
     for lab, model, n, total in LABS:
@@ -73,14 +84,14 @@ def ring_figure(events, is_en):
     for solid in (True, False):
         r, theta, text = [], [], []
         for (lab, *_), mid in zip(LABS, mids):
-            n = found.get(lab, 0) if solid else PRESS_ONLY.get(lab, (0, ""))[0]
+            n = found.get(lab, 0) if solid else news.get(lab, 0)
             step = min(7.0, (SECTOR - 8) / max(n, 1))
             for k in range(n):
                 r.append(1.1)
                 theta.append(mid + step * (k - (n - 1) / 2))
                 text.append(f"<b>{lab}</b>: {n}")
-        name = (("breach, written report" if solid else "breach, confirmed to the press only") if is_en
-                else ("проникнення, є письмовий звіт" if solid else "проникнення, підтверджено лише пресі"))
+        name = (("breach, confirmed" if solid else "breach, unconfirmed (from the news)") if is_en
+                else ("проникнення підтверджене" if solid else "проникнення непідтверджене (з новин)"))
         fig.add_trace(go.Scatterpolar(r=r, theta=theta, mode="markers", name=name, hovertext=text,
                                       hovertemplate="%{hovertext}<extra></extra>",
                                       marker=dict(size=10, symbol="circle" if solid else "circle-open",

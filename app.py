@@ -1478,7 +1478,7 @@ with tab_act:
         if is_past_period:
             show_chart(fig_circ)
         else:
-            show_chart(ring_figure(events, is_en))
+            show_chart(ring_figure(events, is_en, load_incident_reports()))
             st.markdown(ring_note(is_en))
             st.markdown((f"**Real use, not part of the circle:** beyond bounds {_out(out_share, main_bounded)} "
                          f"of {_unit(main_unit)} ({team['team']})." if is_en else

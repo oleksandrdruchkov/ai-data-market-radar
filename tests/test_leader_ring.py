@@ -1,6 +1,6 @@
 import math
 
-from metrics.leader_ring import LABS, band, breaches, ring_figure
+from metrics.leader_ring import LABS, band, breaches, ring_figure, unconfirmed
 
 
 def ev(dev, **kw):
@@ -24,3 +24,10 @@ def test_figure_marks():
     solid, press = fig.data[2], fig.data[3]
     assert len(solid.r) == 4 and len(press.r) == 3
     assert len(fig.data[0].theta) == len(LABS)
+
+
+def test_unconfirmed_news():
+    def rep(dev, status="unconfirmed", category="third_party_access"):
+        return {"developer": dev, "status": status, "category": category}
+    reports = [rep("xAI"), rep("xAI", status="confirmed"), rep("xAI", category="goal_drift"), rep("Google")]
+    assert unconfirmed(reports) == {"xAI": 1, "Google": 3}
