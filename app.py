@@ -1306,6 +1306,11 @@ with tab_act:
 
     st.markdown("<br>", unsafe_allow_html=True)
     st.markdown(f"<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin-bottom:8px;'>{L['circle_title']}</div>", unsafe_allow_html=True)
+    # Пояснення тут містять застереження, тому темні, як основний текст; дрібними лишаються.
+    st.markdown("<span class='act-notes'></span><style>"
+                "[role='tabpanel']:has(.act-notes) [data-testid='stCaptionContainer'],"
+                "[role='tabpanel']:has(.act-notes) [data-testid='stCaptionContainer'] :not(a)"
+                "{color:#0f172a !important; opacity:1 !important;}</style>", unsafe_allow_html=True)
 
     if lead_error:
         st.caption(f"⚠️ v_leader_action_*: {lead_error}")

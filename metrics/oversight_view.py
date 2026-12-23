@@ -16,8 +16,14 @@ def event_lines(events: list[dict], is_en: bool) -> tuple[str | None, list[str]]
     if not rows:
         return None, []
     rows.sort(key=lambda e: str(e.get("event_date") or e.get("disclosed_date") or ""), reverse=True)
-    head = (f"Confirmed cases of models reaching real third-party systems: at least {len(rows)}." if is_en else
-            f"Підтверджені випадки, коли моделі зачепили справжні чужі системи: не менше {len(rows)}.")
+    counts = {}
+    for e in rows:
+        dev = e.get("developer") or "?"
+        counts[dev] = counts.get(dev, 0) + 1
+    by_dev = ", ".join(f"{d} {n}" for d, n in sorted(counts.items(), key=lambda x: (-x[1], x[0])))
+    head = (f"Confirmed cases of models reaching real third-party systems, all time: at least {len(rows)} ({by_dev})."
+            if is_en else
+            f"Підтверджені випадки за весь час, коли моделі зачепили справжні чужі системи: не менше {len(rows)} ({by_dev}).")
     context = {"evaluation": ("during testing", "під час тесту"), "training": ("during training", "під час навчання"),
                "real_use": ("in real use", "у реальній роботі")}
     out = []
