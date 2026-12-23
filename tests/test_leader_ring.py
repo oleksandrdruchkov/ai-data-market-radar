@@ -63,3 +63,14 @@ def test_month_filter_and_summary():
     assert month_summary(events, [], "2026-06") == (0, 0, None)
     assert month_summary(events, [], "2026-12") == (0, 6, "2026-09")
     assert month_summary(events, [], "2026-07") == (2, 2, "2026-07")
+
+
+def test_app_imports_are_not_overwritten():
+    """app.py - один простір імен: змінна іншої вкладки не повинна затирати імпортовану функцію."""
+    import ast
+    from pathlib import Path
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8"))
+    ring = {a.asname or a.name for n in tree.body
+            if isinstance(n, ast.ImportFrom) and n.module == "metrics.leader_ring" for a in n.names}
+    stored = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    assert ring and not ring & stored
