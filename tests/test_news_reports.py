@@ -104,3 +104,9 @@ def test_confirmation_needs_both_models(db, monkeypatch):
     assert nr.NewsReports(db=db, llm=ScriptedLlm(db, {"m1": yes, "m2": yes})).confirm() == 1
     row = db.select("fct_incident_reports")[0]
     assert row["status"] == "confirmed" and [x["status"] for x in row["status_log"]] == ["unconfirmed", "confirmed"]
+
+
+def test_self_preservation_headline_passes_the_filter():
+    assert nr.relevant({"title": "OpenAI's AI agents were told to optimize chips, they tried to preserve "
+                                 "their own existence", "teaser": ""})
+    assert not nr.relevant({"title": "Anthropic releases new Sonnet and Opus models", "teaser": ""})

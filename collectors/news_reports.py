@@ -37,7 +37,7 @@ MERGE_DAYS = 14          # статті про один випадок у цьо
 # The Guardian і The Register навмисно не підключені: перший закрив доступ автоматичному читанню,
 # другий переспрямовує ботів на платний шлюз (перевірено 22.12.2026).
 FEEDS = [
-    ("The Next Web", "https://thenextweb.com/artificial-intelligence/feed"),
+    ("The Next Web", "https://thenextweb.com/feed"),
     ("TechCrunch", "https://techcrunch.com/category/artificial-intelligence/feed/"),
 ]
 
@@ -46,7 +46,8 @@ AI = re.compile(r"\bAI\b|\bmodels?\b|\bagents?\b|chatbot|claude|\bgpt|gemini|gro
                 r"mistral|openai|anthropic", re.IGNORECASE)
 ODD = re.compile(r"escap|sandbox|rogue|hack|breach|unauthori|unsanctioned|decei|decept|blackmail|sabotag|"
                  r"self.replicat|cop(?:y|ied) itself|shut ?down|misalign|misbehav|on its own|without permission|"
-                 r"disobe|ignor|collud|\blied\b|\blying\b|cheat|incident|broke|went off", re.IGNORECASE)
+                 r"disobe|ignor|collud|\blied\b|\blying\b|cheat|incident|broke|went off|"
+                 r"self.preserv|own (?:goals?|existence|agenda)|oversight|resist|exfiltrat|scheming", re.IGNORECASE)
 
 
 class Report(BaseModel):
