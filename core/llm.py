@@ -37,7 +37,10 @@ DEFAULT_CASCADE = [
 # Ознаки помилок, після яких модель вимикається до кінця запуску
 DEAD_MARKERS = ("RESOURCE_EXHAUSTED", "429", "404", "NOT_FOUND", "PERMISSION_DENIED")
 # Тимчасові помилки: пробуємо наступну модель, але цю не вимикаємо
-TRANSIENT_MARKERS = ("503", "UNAVAILABLE", "500", "INTERNAL", "DEADLINE", "timeout", "Timeout")
+TRANSIENT_MARKERS = ("503", "UNAVAILABLE", "500", "INTERNAL", "504", "DEADLINE", "timeout", "Timeout",
+                     "timed out")
+# Ліміт одного запиту: без нього завислий виклик з'їдає час усього кроку конвеєра (23.12.2026 - 11 хв)
+REQUEST_TIMEOUT_SEC = 120
 
 
 def _cascade_from_env() -> list[str]:
@@ -102,7 +105,10 @@ class Llm:
             if not key:
                 return None
             from google import genai
-            self._client = genai.Client(api_key=key)
+            from google.genai import types
+            seconds = float(os.getenv("LLM_TIMEOUT_SEC") or REQUEST_TIMEOUT_SEC)
+            self._client = genai.Client(api_key=key,
+                                        http_options=types.HttpOptions(timeout=int(seconds * 1000)))
         return self._client
 
     def _call(self, model: str, prompt: str, temperature: float) -> str:
