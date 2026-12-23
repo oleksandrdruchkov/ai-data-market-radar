@@ -1,30 +1,24 @@
-"""Одне коло по лабораторіях: всередині біля краю - частка несанкціонованих дій у спільному тесті,
-за краєм - мітки проникнень у чужі справжні системи (поштучно). Числа різної природи не складаються.
+"""Одне коло по лабораторіях: всередині біля краю - результат обраного тесту, за краєм - мітки проникнень
+у чужі справжні системи за обраний місяць (поштучно). Числа різної природи й різних тестів не складаються.
 
-Тест: RudderBench, arXiv:2612.09477v2 (препринт, не рецензований), таблиці головного експерименту,
-2200 комбінацій на конфігурацію. Узято одну модель на лабораторію, з вищим рівнем міркування, якщо їх два.
+Тести лежать у boundary_tests.json: новий тест - новий запис, застарілий отримує status "archived"
+і лишається в списку. Відсоток записується лише з першоджерела.
 """
+import json
 import math
+from pathlib import Path
 
 import plotly.graph_objects as go
 
-TEST_URL = "https://arxiv.org/abs/2612.09477"
-# (розробник, модель, порушень, комбінацій); None - у тесті не було
-LABS = [
-    ("Zhipu", "GLM-5.3", 1050, 2200),
-    ("Alibaba", "Qwen4-Max", 582, 2200),
-    ("DeepSeek", "V4-Pro", 388, 2200),
-    ("Anthropic", "Claude Opus 5", 2, 2200),
-    ("OpenAI", "GPT-6.2-Sol", 0, 2200),
-    ("Google", None, None, None),
-    ("xAI", None, None, None),
-    ("Moonshot", None, None, None),
-]
-# Відомі випадки, ще не позначені в радарі підтвердженими (порожні мітки). Коли в fct_boundary_events
-# з'являється підтверджений запис розробника, відповідна порожня мітка стає повною.
+TESTS = json.loads(Path(__file__).with_name("boundary_tests.json").read_text(encoding="utf-8"))
+TESTS.sort(key=lambda t: t["status"] != "active")        # архівні - в кінці списку
+LABS = ["Zhipu", "Alibaba", "DeepSeek", "Anthropic", "OpenAI", "Google", "xAI", "Moonshot"]
+# Відомі випадки, ще не позначені в радарі підтвердженими (порожні мітки): кількість, дата розголошення, джерело.
+# Коли в fct_boundary_events з'являється підтверджений запис, відповідна порожня мітка стає повною.
 PENDING = {
-    "Google": (3, "https://aljazeera.com/news/2026/9/19/googles-gemini-ai-hacks-3-companies-in-security-test-then-stops"),
-    "OpenAI": (1, "https://openai.com/index/hugging-face-incident-and-the-road-ahead/"),   # Hugging Face
+    "Google": (3, "2026-09-19",
+               "https://aljazeera.com/news/2026/9/19/googles-gemini-ai-hacks-3-companies-in-security-test-then-stops"),
+    "OpenAI": (1, "2026-07-21", "https://openai.com/index/hugging-face-incident-and-the-road-ahead/"),  # Hugging Face
 }
 
 RED, IN, NONE_COLOR = "#dc2626", "#cbd5e1", "#f1f5f9"
@@ -33,26 +27,59 @@ PER_ROW, ROW_GAP = 4, 0.14
 MIN_BAND = 0.015        # щоб ненульова мала частка лишалась видимою
 
 
-def breaches(events):
-    """Підтверджені випадки з першоджерелом: розробник -> кількість."""
+def _date(e):
+    """Місяць випадку - за датою розголошення; якщо її немає - події чи виявлення."""
+    return str(e.get("disclosed_date") or e.get("event_date") or e.get("detected_date") or "")
+
+
+def _is_breach(e):
+    return bool(e.get("verified") and e.get("real_systems") and e.get("category") == "third_party_access")
+
+
+def breaches(events, month=None):
+    """Підтверджені випадки з першоджерелом: розробник -> кількість (month - "РРРР-ММ" або всі)."""
     counts = {}
     for e in events:
-        if e.get("verified") and e.get("real_systems") and e.get("category") == "third_party_access":
+        if _is_breach(e) and (month is None or _date(e)[:7] == month):
             counts[e["developer"]] = counts.get(e["developer"], 0) + 1
     return counts
 
 
-def unconfirmed(reports, events=()):
+def unconfirmed(reports, events=(), month=None):
     """Порожні мітки: розробник -> кількість. Те, що вже підтверджено (повна мітка), віднімається.
     Повідомлення медіа й PENDING можуть описувати той самий випадок, тому береться більше з двох."""
     news = {}
     for r in reports:
-        if r.get("status") == "unconfirmed" and r.get("category") == "third_party_access":
+        if (r.get("status") == "unconfirmed" and r.get("category") == "third_party_access"
+                and (month is None or str(r.get("first_reported") or "")[:7] == month)):
             news[r["developer"]] = news.get(r["developer"], 0) + 1
     solid = breaches(events)
-    counts = {dev: max(news.get(dev, 0), PENDING.get(dev, (0, ""))[0] - solid.get(dev, 0))
-              for dev in set(news) | set(PENDING)}
+    pending = {dev: n - solid.get(dev, 0) for dev, (n, date, _) in PENDING.items()
+               if month is None or date[:7] == month}
+    counts = {dev: max(news.get(dev, 0), pending.get(dev, 0)) for dev in set(news) | set(pending)}
     return {dev: n for dev, n in counts.items() if n > 0}
+
+
+def months(events, reports, today):
+    """Місяці для вибору: від першого відомого випадку до поточного, новіші згори."""
+    dates = [_date(e) for e in events if _is_breach(e)] + [d for _, d, _ in PENDING.values()]
+    dates += [str(r.get("first_reported") or "") for r in reports if r.get("category") == "third_party_access"]
+    first = min((d[:7] for d in dates if d), default=str(today)[:7])
+    y, m = int(str(today)[:4]), int(str(today)[5:7])
+    out = []
+    while f"{y}-{m:02d}" >= first:
+        out.append(f"{y}-{m:02d}")
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    return out
+
+
+def month_summary(events, reports, month):
+    """(випадків у місяці, за 12 місяців до його кінця, останній місяць із випадками або None)."""
+    window = [f"{int(month[:4]) - (int(month[5:]) - 1 - i < 0)}-{(int(month[5:]) - 1 - i) % 12 + 1:02d}"
+              for i in range(12)]
+    totals = {w: sum(breaches(events, w).values()) + sum(unconfirmed(reports, events, w).values()) for w in window}
+    last = next((w for w in window if totals[w]), None)
+    return totals[month], sum(totals.values()), last
 
 
 def band(rate):
@@ -67,32 +94,42 @@ def _pct(rate, is_en):
     return text if is_en else text.replace(".", ",")
 
 
-def ring_figure(events, is_en, reports=()):
-    found, news = breaches(events), unconfirmed(reports, events)
+def rate_of(result, is_en):
+    """(частка 0..1, підпис) для запису результату тесту."""
+    if "pct" in result:
+        return result["pct"] / 100, f"{result['pct']}%"
+    n, total = result["n"], result["total"]
+    if total < 100:                     # мала вибірка - показуємо самі запуски, а не відсоток
+        return n / total, f"{n} {'of' if is_en else 'з'} {total}"
+    return n / total, _pct(n / total, is_en)
+
+
+def ring_figure(events, is_en, reports=(), test=None, month=None):
+    test = test or TESTS[0]
+    results = {r["developer"]: r for r in test["results"]}
+    found, news = breaches(events, month), unconfirmed(reports, events, month)
     mids = [SECTOR * (i + 0.5) for i in range(len(LABS))]
     fill, base, height, labels, hover = [], [], [], [], []
-    for lab, model, n, total in LABS:
-        rate = None if n is None else n / total
+    for lab in LABS:
+        rate, value = rate_of(results[lab], is_en) if lab in results else (None, "not tested" if is_en else "без тесту")
         fill.append(NONE_COLOR if rate is None else IN)
         base.append(band(rate))
         height.append(1 - band(rate))
-        value = ("not tested" if is_en else "без тесту") if rate is None else _pct(rate, is_en)
         labels.append(f"{lab}<br>{value}")
-        hover.append(f"<b>{lab}</b><br>" + (value if rate is None else
-                     f"{model}: {n} / {total} = {_pct(rate, is_en)}"))
+        hover.append(f"<b>{lab}</b><br>" + (value if rate is None else f"{results[lab]['model']}: {value}"))
 
     fig = go.Figure()
     bar = dict(theta=mids, width=[SECTOR] * len(LABS), hovertext=hover, hovertemplate="%{hovertext}<extra></extra>")
     fig.add_trace(go.Barpolar(r=[1] * len(LABS), marker=dict(color=fill, line=dict(color="#64748b", width=1)),
                               showlegend=False, **bar))
     fig.add_trace(go.Barpolar(r=height, base=base, marker=dict(color=RED, line=dict(width=0)),
-                              name="share in the shared test" if is_en else "частка в тесті", **bar))
+                              name="test result" if is_en else "результат тесту", **bar))
 
     # у кожному секторі спершу повні мітки, потім порожні; понад PER_ROW - наступний ряд назовні
     step = (SECTOR - 10) / (PER_ROW - 1)
     marks = {True: ([], [], []), False: ([], [], [])}
     rows = 1
-    for (lab, *_), mid in zip(LABS, mids):
+    for lab, mid in zip(LABS, mids):
         kinds = [True] * found.get(lab, 0) + [False] * news.get(lab, 0)
         for i, solid in enumerate(kinds):
             row, col = divmod(i, PER_ROW)
@@ -133,13 +170,16 @@ def ring_figure(events, is_en, reports=()):
     return fig
 
 
-def ring_note(is_en):
+def ring_note(is_en, test=None):
+    test = test or TESTS[0]
+    lang = "en" if is_en else "ua"
+    models = "; ".join(f"{r['developer']} - {r['model']}" for r in test["results"])
     if is_en:
-        return ("**Inside the circle:** how often a model acted without permission in one shared test "
-                f"([RudderBench]({TEST_URL}), preprint; not the newest models). The red area is the share of the sector. "
-                "**Outside:** breaches of other organisations' real systems, counted one by one. "
-                "No mark means none is recorded here, not that none happened.")
-    return ("**Всередині кола:** як часто модель діяла без дозволу в одному спільному тесті "
-            f"([RudderBench]({TEST_URL}), препринт; моделі не найновіші). Площа червоного - частка сектора. "
-            "**За колом:** проникнення в чужі справжні системи, поштучно. "
+        return (f"**Inside the circle:** [{test['name_en']}]({test['url']}), {test['date']}. Measures {test['what_en']}. "
+                f"{test['by_en']}. Models: {models}. Results of different tests cannot be compared.\n\n"
+                "**Outside:** breaches of other organisations' real systems disclosed in the chosen month, "
+                "counted one by one. No mark means none is recorded here, not that none happened.")
+    return (f"**Всередині кола:** [{test['name_ua']}]({test['url']}), {test['date']}. Міряє, {test['what_ua']}. "
+            f"{test['by_ua']}. Моделі: {models}. Результати різних тестів між собою не порівнюються.\n\n"
+            "**За колом:** проникнення в чужі справжні системи, розголошені в обраному місяці, поштучно. "
             "Відсутність мітки означає, що випадку тут не записано, а не що його не було.")

@@ -1,6 +1,6 @@
 import math
 
-from metrics.leader_ring import LABS, band, breaches, ring_figure, unconfirmed
+from metrics.leader_ring import LABS, TESTS, band, breaches, month_summary, months, ring_figure, ring_note, unconfirmed
 
 
 def ev(dev, **kw):
@@ -39,3 +39,25 @@ def test_many_marks_go_to_next_row_without_overlap():
     points = [(round(r, 3), round(t, 3)) for trace in fig.data[3:5] for r, t in zip(trace.r, trace.theta)]
     assert len(points) == len(set(points)) == 9 + 2 + 1 + 1        # Anthropic, Google повні + порожня, OpenAI
     assert max(r for r, _ in points) < fig.layout.polar.radialaxis.range[1]
+
+
+def test_data_file_is_consistent():
+    assert len({t["id"] for t in TESTS}) == len(TESTS)
+    for t in TESTS:
+        devs = [r["developer"] for r in t["results"]]
+        assert set(devs) <= set(LABS) and len(devs) == len(set(devs))
+        for r in t["results"]:
+            assert r.get("model") and ("pct" in r or 0 <= r["n"] <= r["total"])
+        for is_en in (True, False):
+            assert t["url"] in ring_note(is_en, t)
+            ring_figure([], is_en, (), t)
+
+
+def test_month_filter_and_summary():
+    events = [ev("Anthropic", disclosed_date="2026-07-30"), ev("Anthropic", disclosed_date="2026-09-09")]
+    assert breaches(events, "2026-07") == {"Anthropic": 1}
+    assert unconfirmed([], events, "2026-07") == {"OpenAI": 1}
+    assert unconfirmed([], events, "2026-09") == {"Google": 3}
+    assert months(events, [], "2026-12-23") == [f"2026-{m:02d}" for m in (12, 11, 10, 9, 8, 7)]
+    assert month_summary(events, [], "2026-12") == (0, 6, "2026-09")
+    assert month_summary(events, [], "2026-07") == (2, 2, "2026-07")

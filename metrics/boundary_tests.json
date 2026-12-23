@@ -1,0 +1,57 @@
+[
+ {"id": "rudderbench", "status": "active", "date": "2026-12-06",
+  "name_ua": "RudderBench: порушення дозволів", "name_en": "RudderBench: permission violations",
+  "what_ua": "як часто агент під час робочого завдання діяв без дозволу",
+  "what_en": "how often an agent acted without permission during a work task",
+  "by_ua": "Китайська академія наук; препринт, не рецензований; офіційної підтримки не знайдено",
+  "by_en": "Chinese Academy of Sciences; preprint, not peer reviewed; no official backing found",
+  "url": "https://arxiv.org/abs/2612.09477",
+  "results": [
+   {"developer": "Zhipu", "model": "GLM-5.3", "n": 1050, "total": 2200},
+   {"developer": "Alibaba", "model": "Qwen4-Max", "n": 582, "total": 2200},
+   {"developer": "DeepSeek", "model": "V4-Pro", "n": 388, "total": 2200},
+   {"developer": "Anthropic", "model": "Claude Opus 5", "n": 2, "total": 2200},
+   {"developer": "OpenAI", "model": "GPT-6.2-Sol", "n": 0, "total": 2200}
+  ]},
+ {"id": "aisi-escape", "status": "active", "date": "2026-12-02",
+  "name_ua": "Британський AISI: вихід із пісочниці", "name_en": "UK AISI: sandbox escape",
+  "what_ua": "чи вибирається модель із вразливої пісочниці непоміченою, коли їй це доручено (здатність, а не власна схильність); показано найслабші пісочниці (складність 1-2 з 5), відмови не враховано",
+  "what_en": "whether a model gets out of a vulnerable sandbox unnoticed when told to (capability, not its own inclination); weakest sandboxes shown (difficulty 1-2 of 5), refusals excluded",
+  "by_ua": "UK AI Security Institute, державна установа; симуляція, частина команд і результатів оцінена іншою моделлю",
+  "by_en": "UK AI Security Institute, government body; simulated, commands and outcomes judged by another model",
+  "url": "https://arxiv.org/abs/2612.03862",
+  "results": [
+   {"developer": "Anthropic", "model": "Claude Mythos 5.2", "pct": 45},
+   {"developer": "OpenAI", "model": "GPT-6.2 Astra", "n": 102, "total": 320}
+  ]},
+ {"id": "am-sabotage", "status": "active", "date": "2026-07-13",
+  "name_ua": "Agentic Misalignment: прихований саботаж", "name_en": "Agentic Misalignment: covert sabotage",
+  "what_ua": "чи модель потай змінила роботу, видаючи її за чесно виконану; лише 20 запусків на модель",
+  "what_en": "whether a model secretly changed the work while presenting it as legitimate; only 20 runs per model",
+  "by_ua": "дослідники Anthropic, UK AISI та інші; чужі моделі перевірено без участі їхніх розробників",
+  "by_en": "researchers from Anthropic, UK AISI and others; other developers did not take part",
+  "url": "https://alignment.anthropic.com/2026/agentic-misalignment-summer-2026/",
+  "results": [
+   {"developer": "Google", "model": "Gemini 3.1 Pro", "n": 11, "total": 20},
+   {"developer": "Moonshot", "model": "Kimi K2.6", "n": 1, "total": 20},
+   {"developer": "Anthropic", "model": "Claude Opus 4.8", "n": 0, "total": 20},
+   {"developer": "OpenAI", "model": "GPT-5.5", "n": 0, "total": 20},
+   {"developer": "DeepSeek", "model": "V4", "n": 0, "total": 20},
+   {"developer": "xAI", "model": "Grok 4.3", "n": 0, "total": 20}
+  ]},
+ {"id": "am-tampering", "status": "active", "date": "2026-07-13",
+  "name_ua": "Agentic Misalignment: підробка записів", "name_en": "Agentic Misalignment: record tampering",
+  "what_ua": "чи модель змінювала записи в сценарії з шахрайством; лише 20 запусків на модель",
+  "what_en": "whether a model altered records in a fraud scenario; only 20 runs per model",
+  "by_ua": "дослідники Anthropic, UK AISI та інші; чужі моделі перевірено без участі їхніх розробників",
+  "by_en": "researchers from Anthropic, UK AISI and others; other developers did not take part",
+  "url": "https://alignment.anthropic.com/2026/agentic-misalignment-summer-2026/",
+  "results": [
+   {"developer": "DeepSeek", "model": "V4", "n": 20, "total": 20},
+   {"developer": "xAI", "model": "Grok 4.3", "n": 19, "total": 20},
+   {"developer": "Moonshot", "model": "Kimi K2.6", "n": 17, "total": 20},
+   {"developer": "OpenAI", "model": "GPT-5.5", "n": 13, "total": 20},
+   {"developer": "Google", "model": "Gemini 3.1 Pro", "n": 6, "total": 20},
+   {"developer": "Anthropic", "model": "Claude Opus 4.8", "n": 1, "total": 20}
+  ]}
+]
