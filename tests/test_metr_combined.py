@@ -50,3 +50,26 @@ def test_leader_label_and_eci_top():
     assert newer.startswith("<b>Зараз лідер: B</b>") and "09.2026: Astra ≈ Opus 5.5" in newer
     same = chart_label(leaders, {"name": "GPT-6 Astra"}, month, False)
     assert same == "<b>Astra ≈ Opus 5.5 · ~40 год</b>"
+
+
+def test_history_keeps_only_changes():
+    import pandas as pd
+    from ui_overview import duration_text, history_points
+
+    t = pd.Series([0.0009, 0.0009, 0.0665, 0.0665, 0.0894],
+                  index=pd.to_datetime(["2019-11-01", "2020-01-01", "2023-03-01", "2023-04-01", "2024-01-01"]))
+    h = history_points(t)
+    assert list(h.index.strftime("%Y-%m")) == ["2019-11", "2023-03"]
+    assert duration_text(0.0009, False) == "3 с" and duration_text(0.0674, False) == "4 хв"
+
+
+def test_simple_view_counts_in_gpt2():
+    import pandas as pd
+    from ui_overview import count_text, gpt2_series
+
+    aut = {"history": pd.Series([0.0009], index=pd.to_datetime(["2019-11-01"])),
+           "measured": pd.Series([0.0674], index=pd.to_datetime(["2023-12-01"]))}
+    new = pd.DataFrame({"value_hours": [40.27]}, index=pd.to_datetime(["2026-09-01"]))
+    old, upd, unit = gpt2_series(aut, new)
+    assert unit == 0.0009 and old.iloc[0] == 1
+    assert count_text(upd.iloc[-1]) == "45 000" and count_text(old.iloc[-1]) == "75"

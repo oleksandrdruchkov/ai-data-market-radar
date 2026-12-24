@@ -182,7 +182,7 @@ def autonomy_series(t50: pd.DataFrame, eci: pd.DataFrame) -> dict:
     hours = lambda lg: (10 ** lg - 1) / 60
     est = {m: (hours(a + b * frontier[m]), hours(a + b * frontier[m] - 2 * se), hours(a + b * frontier[m] + 2 * se))
            for m in months if m > last_measured and not math.isnan(frontier.get(m, float("nan")))}
-    return {"measured": t[t.index >= BASE_MONTH], "estimate": est, "base": float(t.get(BASE_MONTH, np.nan)),
+    return {"history": history_points(t), "measured": t[t.index >= BASE_MONTH], "estimate": est, "base": float(t.get(BASE_MONTH, np.nan)),
             "a": a, "b": b, "se": se, "r2": r2, "n": len(fit), "last_measured": last_measured}
 
 
@@ -207,6 +207,78 @@ def combined_frontier(rows: pd.DataFrame, after: pd.Timestamp) -> pd.DataFrame:
         if not known.empty:
             out[m] = known.loc[known["value_hours"].idxmax(), cols]
     return pd.DataFrame.from_dict(out, orient="index", columns=cols)
+
+
+def history_points(t: pd.Series) -> pd.Series:
+    """Виміри до базового місяця: лише місяці, коли лідер змінився (ряд у базі повторює значення щомісяця,
+    і суцільна "поличка" 2019-2023 показувала б виміри, яких не було)."""
+    before = t[t.index < BASE_MONTH].sort_index()
+    return before[before.ne(before.shift())]
+
+
+def duration_text(hours: float, is_en: bool) -> str:
+    if hours * 3600 < 60:
+        return f"{hours * 3600:.0f} " + _t(is_en, "s", "с")
+    if hours < 1:
+        return f"{hours * 60:.0f} " + _t(is_en, "min", "хв")
+    return f"{hours:.1f} " + _t(is_en, "h", "год")
+
+
+def gpt2_series(aut: dict, new_set: pd.DataFrame) -> tuple[pd.Series, pd.Series, float]:
+    """"Скільки GPT-2" вміщує лідер: T50 лідера / T50 першого виміру (GPT-2).
+    Повертає (основна лінія, оновлений тест METR, години GPT-2)."""
+    old = pd.concat([aut["history"], aut["measured"]]).sort_index()
+    if old.empty:
+        return pd.Series(dtype=float), pd.Series(dtype=float), float("nan")
+    unit = float(old.iloc[0])
+    new = new_set["value_hours"] / unit if not new_set.empty else pd.Series(dtype=float)
+    return old / unit, new, unit
+
+
+def count_text(n: float) -> str:
+    """44744 -> "45 000": дві значущі цифри, бо точнішого виміри не дають."""
+    if n >= 100:
+        n = round(n, 1 - int(math.floor(math.log10(n))))
+    return f"{n:,.0f}".replace(",", " ")
+
+
+def simple_figure(aut: dict, new_set: pd.DataFrame, leaders: pd.DataFrame, top: dict | None,
+                  is_en: bool) -> go.Figure:
+    """Головний вигляд: одна лінія - у скільки разів довше завдання, ніж у GPT-2."""
+    old, new, unit = gpt2_series(aut, new_set)
+    fig = go.Figure()
+    for series, dash, width, size, symbol in ((old, "solid", 3, 5, "circle"), (new, "dot", 2, 8, "circle-open")):
+        if series.empty:
+            continue
+        fig.add_trace(go.Scatter(
+            x=series.index, y=series, mode="lines+markers", showlegend=False,
+            line=dict(color=C_AUTONOMY, width=width, dash=dash), marker=dict(size=size, symbol=symbol),
+            text=[f"{count_text(v)} × GPT-2 · {duration_text(v * unit, is_en)}" for v in series],
+            hovertemplate="%{x|%m.%Y}: %{text}<extra></extra>"))
+    if not old.empty:
+        fig.add_annotation(x=old.index[0], y=0, text="<b>GPT-2 = 1</b>", showarrow=False, yshift=14, xshift=28)
+    end = new if not new.empty else old
+    if not end.empty:
+        text = f"<b>≈ {count_text(end.iloc[-1])} × GPT-2</b><br>{end.index[-1]:%m.%Y}"
+        if not new.empty and not leaders.empty:
+            text += ": " + " ≈ ".join(short_name(n) for n in leaders["model_name"])
+        if top and (leaders.empty or top["name"] not in set(leaders["model_name"])):
+            text += "<br>" + _t(is_en, "leader now: ", "зараз лідер: ") + short_name(top["name"]) \
+                    + _t(is_en, " (not measured)", " (ще не виміряно)")
+        fig.add_annotation(x=end.index[-1], y=math.log10(end.iloc[-1]), text=text, showarrow=True, arrowhead=0,
+                           arrowwidth=1, arrowcolor=C_AUTONOMY, ax=-36, ay=0, xanchor="right", align="right",
+                           font=dict(size=12, color="#0f172a"), bgcolor="rgba(255,255,255,0.9)")
+    ticks = [1, 10, 100, 1000, 10000, 100000]
+    start = old.index[0] if not old.empty else BASE_MONTH
+    fig.update_layout(height=400, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", hovermode="closest",
+                      margin=dict(l=52, r=8, t=8, b=30),
+                      font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=11),
+                      yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False, range=[-0.15, 5.6],
+                                 tickvals=ticks, ticktext=[count_text(v) for v in ticks]),
+                      xaxis=dict(gridcolor="#f8fafc", dtick="M12", tickformat="%Y",
+                                 range=[start - pd.DateOffset(months=3),
+                                        pd.Timestamp.today().normalize() + pd.DateOffset(months=1)]))
+    return fig
 
 
 def short_name(name: str) -> str:
@@ -315,13 +387,17 @@ def money_quarters(fin: pd.DataFrame) -> pd.DataFrame:
     return g[g.index >= BASE_QUARTER_END]
 
 
+def render_how(data: dict, leaders: pd.DataFrame, top: dict | None, is_en: bool) -> None:
+    if leaders.empty:
+        return
+    with st.expander(_t(is_en, "How we count", "Як рахуємо")):
+        measured_to = pd.to_datetime(data["combined"]["release_date"]).max()
+        st.markdown(how_counted(leaders, measured_to, top, is_en))
+
+
 def render_growth(sb, is_en: bool) -> None:
-    st.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin:6px 0 2px;'>"
-                + _t(is_en, "How fast it grows: autonomy, AI specialists and money",
-                     "Як швидко зростає: автономність, фахівці ШІ і гроші")
-                + "</div>", unsafe_allow_html=True)
-    st.caption(_t(is_en, "Times more than in December 2023 · one scale for all three lines · hover or tap for details",
-                  "У скільки разів більше, ніж у грудні 2023 · одна шкала для трьох ліній · наведіть або торкніться"))
+    title_slot = st.empty()
+    caption_slot = st.empty()
     data, err = load_growth(sb)
     if err or not data:
         st.caption(f"⚠️ {err}")
@@ -336,6 +412,24 @@ def render_growth(sb, is_en: bool) -> None:
     except Exception as ex:
         st.caption(f"⚠️ {type(ex).__name__}: {str(ex)[:200]}")
         return
+
+    chart_slot = st.container()                        # графік - над перемикачем
+    detailed = st.toggle(_t(is_en, "Detailed chart: autonomy, AI specialists, money",
+                            "Детальний графік: автономність, фахівці ШІ, гроші"), value=False, key="growth_detailed")
+    title = (_t(is_en, "How fast it grows: autonomy, AI specialists and money",
+                "Як швидко зростає: автономність, фахівці ШІ і гроші") if detailed else
+             _t(is_en, "How many GPT-2s fit into the leading model", "Скільки GPT-2 вміщує модель-лідер"))
+    title_slot.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin:6px 0 2px;'>"
+                        + title + "</div>", unsafe_allow_html=True)
+    if not detailed:
+        caption_slot.caption(_t(is_en, "How many times bigger a task (in human working time) the leading model can do than GPT-2 (2019). Not model speed · hover or tap",
+                                "У скільки разів більше завдання (за часом, потрібним людині) під силу моделі-лідеру, ніж GPT-2 (2019). Це не швидкість моделі · наведіть або торкніться"))
+        with chart_slot:
+            show_chart(simple_figure(aut, new_set, leaders, top, is_en))
+        render_how(data, leaders, top, is_en)
+        return
+    caption_slot.caption(_t(is_en, "Times more than in December 2023 · one scale for all three lines · hover or tap for details",
+                            "У скільки разів більше, ніж у грудні 2023 · одна шкала для трьох ліній · наведіть або торкніться"))
 
     fig = go.Figure()
     # --- гроші: заливка за джерелами від ×1 до лінії капвитрат
@@ -431,7 +525,8 @@ def render_growth(sb, is_en: bool) -> None:
                                  ticktext=["×1", "×2", "×5", "×10", "×20", "×50", "×100", "×200", "×500", "×1000"]),
                       xaxis=dict(gridcolor="#f8fafc", range=[BASE_MONTH - pd.DateOffset(days=20), x_end],
                                  dtick="M12", tickformat="%Y"))
-    show_chart(fig)
+    with chart_slot:
+        show_chart(fig)
     sq = "display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px;"
     st.markdown("<div style='font-size:0.75rem;color:#475569;margin:-6px 0 8px;'>"
                 + _t(is_en, "Money by source:", "Гроші за джерелами:")
@@ -440,10 +535,7 @@ def render_growth(sb, is_en: bool) -> None:
                 + f"<span style='{sq}background:{C_EQUITY}'></span>" + _t(is_en, "share sales", "продаж акцій")
                 + "</div>", unsafe_allow_html=True)
 
-    if not leaders.empty:
-        with st.expander(_t(is_en, "How we count", "Як рахуємо")):
-            measured_to = pd.to_datetime(data["combined"]["release_date"]).max()
-            st.markdown(how_counted(leaders, measured_to, top, is_en))
+    render_how(data, leaders, top, is_en)
 
     c1, c2, c3 = st.columns(3)
     with c1:
