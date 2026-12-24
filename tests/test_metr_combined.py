@@ -50,3 +50,14 @@ def test_leader_label_and_eci_top():
     assert newer.startswith("<b>Зараз лідер: B</b>") and "09.2026: Astra ≈ Opus 5.5" in newer
     same = chart_label(leaders, {"name": "GPT-6 Astra"}, month, False)
     assert same == "<b>Astra ≈ Opus 5.5 · ~40 год</b>"
+
+
+def test_history_keeps_only_changes():
+    import pandas as pd
+    from ui_overview import duration_text, history_points
+
+    t = pd.Series([0.0009, 0.0009, 0.0665, 0.0665, 0.0894],
+                  index=pd.to_datetime(["2019-11-01", "2020-01-01", "2023-03-01", "2023-04-01", "2024-01-01"]))
+    h = history_points(t)
+    assert list(h.index.strftime("%Y-%m")) == ["2019-11", "2023-03"]
+    assert duration_text(0.0009, False) == "3 с" and duration_text(0.0674, False) == "4 хв"

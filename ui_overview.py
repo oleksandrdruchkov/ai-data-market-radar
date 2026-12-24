@@ -182,7 +182,7 @@ def autonomy_series(t50: pd.DataFrame, eci: pd.DataFrame) -> dict:
     hours = lambda lg: (10 ** lg - 1) / 60
     est = {m: (hours(a + b * frontier[m]), hours(a + b * frontier[m] - 2 * se), hours(a + b * frontier[m] + 2 * se))
            for m in months if m > last_measured and not math.isnan(frontier.get(m, float("nan")))}
-    return {"measured": t[t.index >= BASE_MONTH], "estimate": est, "base": float(t.get(BASE_MONTH, np.nan)),
+    return {"history": history_points(t), "measured": t[t.index >= BASE_MONTH], "estimate": est, "base": float(t.get(BASE_MONTH, np.nan)),
             "a": a, "b": b, "se": se, "r2": r2, "n": len(fit), "last_measured": last_measured}
 
 
@@ -207,6 +207,21 @@ def combined_frontier(rows: pd.DataFrame, after: pd.Timestamp) -> pd.DataFrame:
         if not known.empty:
             out[m] = known.loc[known["value_hours"].idxmax(), cols]
     return pd.DataFrame.from_dict(out, orient="index", columns=cols)
+
+
+def history_points(t: pd.Series) -> pd.Series:
+    """Виміри до базового місяця: лише місяці, коли лідер змінився (ряд у базі повторює значення щомісяця,
+    і суцільна "поличка" 2019-2023 показувала б виміри, яких не було)."""
+    before = t[t.index < BASE_MONTH].sort_index()
+    return before[before.ne(before.shift())]
+
+
+def duration_text(hours: float, is_en: bool) -> str:
+    if hours * 3600 < 60:
+        return f"{hours * 3600:.0f} " + _t(is_en, "s", "с")
+    if hours < 1:
+        return f"{hours * 60:.0f} " + _t(is_en, "min", "хв")
+    return f"{hours:.1f} " + _t(is_en, "h", "год")
 
 
 def short_name(name: str) -> str:
@@ -320,8 +335,8 @@ def render_growth(sb, is_en: bool) -> None:
                 + _t(is_en, "How fast it grows: autonomy, AI specialists and money",
                      "Як швидко зростає: автономність, фахівці ШІ і гроші")
                 + "</div>", unsafe_allow_html=True)
-    st.caption(_t(is_en, "Times more than in December 2023 · one scale for all three lines · hover or tap for details",
-                  "У скільки разів більше, ніж у грудні 2023 · одна шкала для трьох ліній · наведіть або торкніться"))
+    st.caption(_t(is_en, "Times more than in December 2023 (÷ means times less) · autonomy shown since 2019 · hover or tap",
+                  "У скільки разів більше, ніж у грудні 2023 (÷ - у стільки разів менше) · автономність з 2019 року · наведіть або торкніться"))
     data, err = load_growth(sb)
     if err or not data:
         st.caption(f"⚠️ {err}")
@@ -374,6 +389,7 @@ def render_growth(sb, is_en: bool) -> None:
                 "від ×%{customdata[1]:.1f} до ×%{customdata[2]:.1f} між країнами<extra></extra>")))
     # --- автономність
     b0 = aut["base"]
+    history = pd.Series(dtype=float)
     if b0 and not math.isnan(b0):
         meas = aut["measured"]
         fig.add_trace(go.Scatter(
@@ -382,6 +398,18 @@ def render_growth(sb, is_en: bool) -> None:
             text=[f"{h:.1f}" for h in meas],
             hovertemplate=_t(is_en, "%{x|%b %Y}: %{text} h task (METR T50)<br>×%{y:.0f}<extra></extra>",
                              "%{x|%m.%Y}: завдання на %{text} год (METR T50)<br>×%{y:.0f}<extra></extra>")))
+        history = aut["history"]
+        if not history.empty:                          # від GPT-2: тонша лінія, точки - зміни лідера
+            joined = pd.concat([history, meas.iloc[:1]])
+            fig.add_trace(go.Scatter(
+                x=joined.index, y=joined / b0, mode="lines+markers", line=dict(color=C_AUTONOMY, width=2),
+                marker=dict(size=5), showlegend=False,
+                text=[duration_text(h, is_en) for h in joined],
+                hovertemplate="%{x|%m.%Y}: %{text} (METR T50)<extra></extra>"))
+            for when, hours, side in ((history.index[0], history.iloc[0], 28), (meas.index[0], meas.iloc[0], -28)):
+                fig.add_annotation(x=when, y=math.log10(hours / b0), text=duration_text(hours, is_en),
+                                   showarrow=False, yshift=12, xshift=side / 2,
+                                   font=dict(size=11, color="#0f172a"))
         if not new_set.empty:
             wide = new_set["ci_high"] > 3 * new_set["value_hours"]
             tips = []
@@ -420,16 +448,22 @@ def render_growth(sb, is_en: bool) -> None:
                 text=[f"{v * b0:.0f}" for v in mid],
                 hovertemplate=_t(is_en, "%{x|%b %Y}: ≈ %{text} h (estimate)<br>×%{y:.0f}<extra></extra>",
                                  "%{x|%m.%Y}: ≈ %{text} год (оцінка)<br>×%{y:.0f}<extra></extra>")))
+    x_start = BASE_MONTH - pd.DateOffset(days=20)
+    y_low, low_ticks, low_text = -0.03, [], []
+    if not history.empty:
+        x_start = history.index[0] - pd.DateOffset(months=3)
+        y_low = math.log10(history.min() / b0) - 0.15
+        low_ticks, low_text = [0.01, 0.1], ["÷100", "÷10"]
     x_end = pd.Timestamp.today().normalize() + pd.DateOffset(months=1)
     fig.update_layout(height=400, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", hovermode="closest",
                       margin=dict(l=44, r=8, t=8, b=30),
                       font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
                       legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, font=dict(size=10),
                                   itemwidth=30, tracegroupgap=0, traceorder="normal", bgcolor="rgba(255,255,255,0)"),
-                      yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False, range=[-0.03, 3.1],
-                                 tickvals=[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
-                                 ticktext=["×1", "×2", "×5", "×10", "×20", "×50", "×100", "×200", "×500", "×1000"]),
-                      xaxis=dict(gridcolor="#f8fafc", range=[BASE_MONTH - pd.DateOffset(days=20), x_end],
+                      yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False, range=[y_low, 3.1],
+                                 tickvals=low_ticks + [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
+                                 ticktext=low_text + ["×1", "×2", "×5", "×10", "×20", "×50", "×100", "×200", "×500", "×1000"]),
+                      xaxis=dict(gridcolor="#f8fafc", range=[x_start, x_end],
                                  dtick="M12", tickformat="%Y"))
     show_chart(fig)
     sq = "display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px;"
