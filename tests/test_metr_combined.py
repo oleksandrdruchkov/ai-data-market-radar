@@ -73,3 +73,21 @@ def test_simple_view_counts_in_gpt2():
     old, upd, unit = gpt2_series(aut, new)
     assert unit == 0.0009 and old.iloc[0] == 1
     assert count_text(upd.iloc[-1]) == "45 000" and count_text(old.iloc[-1]) == "75"
+
+
+def test_trend_continues_from_eci_after_last_measurement():
+    import pandas as pd
+    from ui_overview import ECI_PER_DOUBLING, trend_series
+
+    aut = {"history": pd.Series([0.001], index=pd.to_datetime(["2019-11-01"])),
+           "measured": pd.Series([10.0], index=pd.to_datetime(["2026-04-01"]))}
+    new = pd.DataFrame({"value_hours": [8.0, 40.0]}, index=pd.to_datetime(["2026-05-01", "2026-09-01"]))
+    measured = pd.DataFrame({"model_name": ["A"], "release_date": ["2026-09-03"], "value_hours": [40.0],
+                             "ci_low": [13.0], "ci_high": [2645.0]})
+    eci = pd.DataFrame({"display_name": ["A", "weaker", "Ada", "future"],
+                        "release_date": ["2026-09-03", "2026-10-01", "2026-12-21", "2027-05-01"],
+                        "eci": [169.0, 165.0, 169.0 + ECI_PER_DOUBLING, 200.0]})
+    trend, unit = trend_series(aut, new, measured, eci, pd.Timestamp("2026-12-24"))
+    assert unit == 0.001
+    assert trend["units"].round().tolist() == [1, 10000, 10000, 40000, 80000]  # лідер не слабшає
+    assert trend["name"].iloc[-1] == "Ada" and trend["estimate"].tolist() == [False] * 4 + [True]
