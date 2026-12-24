@@ -44,3 +44,9 @@ def test_leader_label_and_eci_top():
     assert top["name"] == "B"
     text = how_counted(leaders, pd.Timestamp("2026-09-22"), top, False)
     assert "22.09.2026" in text and "B (175.0" in text and "Claude Opus 5.5: 39.0" in text
+    from ui_overview import chart_label
+    month = pd.Timestamp("2026-09-01")
+    newer = chart_label(leaders, top, month, False)
+    assert newer.startswith("<b>Зараз лідер: B</b>") and "09.2026: Astra ≈ Opus 5.5" in newer
+    same = chart_label(leaders, {"name": "GPT-6 Astra"}, month, False)
+    assert same == "<b>Astra ≈ Opus 5.5 · ~40 год</b>"

@@ -236,6 +236,17 @@ def leader_label(leaders: pd.DataFrame, is_en: bool) -> str:
     return f"{names} · ~{leaders['value_hours'].iloc[0]:.0f} " + _t(is_en, "h", "год")
 
 
+def chart_label(leaders: pd.DataFrame, top: dict | None, measured_at: pd.Timestamp, is_en: bool) -> str:
+    """Підпис біля останньої точки METR. Лідер за ECI - перший рядок; якщо METR його ще не виміряв,
+    нижче окремо, з місяцем, - останній виміряний результат."""
+    measured = leader_label(leaders, is_en)
+    if not top or top["name"] in set(leaders["model_name"]):
+        return f"<b>{measured}</b>" if measured else ""
+    head = (f"<b>" + _t(is_en, "Leader now: ", "Зараз лідер: ") + f"{short_name(top['name'])}</b> "
+            + _t(is_en, "(no hours yet)", "(годин ще нема)"))
+    return head + (f"<br>{measured_at:%m.%Y}: {measured}" if measured else "")
+
+
 def eci_top(eci: pd.DataFrame, today: pd.Timestamp) -> dict | None:
     """Найсильніша за Epoch ECI модель з випущених на сьогодні."""
     e = eci.copy()
@@ -252,8 +263,10 @@ def eci_top(eci: pd.DataFrame, today: pd.Timestamp) -> dict | None:
 def how_counted(leaders: pd.DataFrame, measured_to: pd.Timestamp, top: dict | None, is_en: bool) -> str:
     """Текст згортки "Як рахуємо"; усі числа й назви - з бази."""
     h = _t(is_en, "h", "год")
-    lines = [_t(is_en, f"**Label on the chart:** longest task by METR (T50) among measured models.",
-                "**Підпис на графіку:** найдовше завдання за METR (T50) серед виміряних моделей.")]
+    lines = [_t(is_en, f"**Leader now** is chosen by Epoch ECI. **Hours** are the longest task by METR (T50) "
+                "among measured models.",
+                "**Хто лідер зараз** визначає Epoch ECI. **Години** - це найдовше завдання за METR (T50) "
+                "серед виміряних моделей.")]
     for _, r in leaders.iterrows():
         line = f"- {r['model_name']}: {r['value_hours']:.1f} {h}"
         if pd.notna(r["ci_low"]) and pd.notna(r["ci_high"]):
@@ -387,11 +400,11 @@ def render_growth(sb, is_en: bool) -> None:
                 hovertemplate=_t(is_en, "%{x|%b %Y} · updated METR test<br>%{text}<br>×%{y:.0f}<extra></extra>",
                                  "%{x|%m.%Y} · оновлений тест METR<br>%{text}<br>×%{y:.0f}<extra></extra>")))
             last_y = new_set["value_hours"].iloc[-1] / b0
-            label = leader_label(leaders, is_en)
+            label = chart_label(leaders, top, new_set.index[-1], is_en)
             if label:                                  # на логарифмічній осі y анотації - це log10
-                fig.add_annotation(x=new_set.index[-1], y=math.log10(last_y), text=f"<b>{label}</b>",
+                fig.add_annotation(x=new_set.index[-1], y=math.log10(last_y), text=label,
                                    showarrow=True, arrowhead=0, arrowwidth=1, arrowcolor=C_AUTONOMY,
-                                   ax=-45, ay=-22, xanchor="right", font=dict(size=12, color="#0f172a"),
+                                   ax=-22, ay=12, xanchor="right", font=dict(size=11, color="#0f172a"),
                                    bgcolor="rgba(255,255,255,0.9)")
         elif aut["estimate"]:
             ex_ = [aut["last_measured"]] + sorted(aut["estimate"])
