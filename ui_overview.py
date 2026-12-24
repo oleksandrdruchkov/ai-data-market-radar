@@ -614,8 +614,8 @@ def render_growth(sb, is_en: bool) -> None:
         return
 
     chart_slot = st.container()                        # графік - над перемикачем
-    detailed = st.toggle(_t(is_en, "For enthusiasts: scales, measurements, tests",
-                            "Для ентузіастів: шкали, виміри, тести"), value=False, key="growth_detailed")
+    detailed = st.toggle(_t(is_en, "More",
+                            "Більше"), value=False, key="growth_detailed")
     title = (_t(is_en, "How fast it grows: autonomy, AI specialists and money",
                 "Як швидко зростає: автономність, фахівці ШІ і гроші") if detailed else
              _t(is_en, "How many GPT-2s fit into the leading model", "Скільки GPT-2 вміщує модель-лідер"))
