@@ -422,8 +422,8 @@ def render_growth(sb, is_en: bool) -> None:
     title_slot.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin:6px 0 2px;'>"
                         + title + "</div>", unsafe_allow_html=True)
     if not detailed:
-        caption_slot.caption(_t(is_en, "How many times longer a task the leading model does than GPT-2 (2019) · hover or tap",
-                                "У скільки разів довше завдання виконує модель-лідер, ніж GPT-2 (2019) · наведіть або торкніться"))
+        caption_slot.caption(_t(is_en, "How many times bigger a task (in human working time) the leading model can do than GPT-2 (2019). Not model speed · hover or tap",
+                                "У скільки разів більше завдання (за часом, потрібним людині) під силу моделі-лідеру, ніж GPT-2 (2019). Це не швидкість моделі · наведіть або торкніться"))
         with chart_slot:
             show_chart(simple_figure(aut, new_set, leaders, top, is_en))
         render_how(data, leaders, top, is_en)
