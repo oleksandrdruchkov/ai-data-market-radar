@@ -30,3 +30,26 @@ def test_backup_only_when_eci_is_stale():
     filled, info = with_backup(eci, aa)
     assert info["pairs"] == 8 and info["names"] == {"New"}
     assert round(float(filled["eci"].iloc[-1])) == 190
+
+
+def test_aa_correction_averages_only_models_rated_by_both():
+    from ui_overview import with_aa_correction
+    names = [f"M{i}" for i in range(10)]
+    eci = pd.DataFrame({"display_name": names + ["Solo"], "release_date": ["2026-09-01"] * 11,
+                        "eci": [150.0 + i for i in range(10)] + [177.0]})
+    eci.loc[0, "eci"] = 154.0                                   # перша модель розходиться з AA
+    aa = pd.DataFrame({"model_name": names, "release_date": ["2026-09-01"] * 10,
+                       "intelligence": [20.0 + 2 * i for i in range(10)], "index_version": ["5.1"] * 10})
+    out, n = with_aa_correction(eci, aa)
+    assert n == 10 and out.loc[10, "eci"] == 177.0
+    assert 150.0 < out.loc[0, "eci"] < 154.0
+
+
+def test_eci_per_doubling_is_refit_and_falls_back():
+    from ui_overview import ECI_PER_DOUBLING, eci_per_doubling
+    names = [f"M{i}" for i in range(10)]
+    eci = pd.DataFrame({"display_name": names, "eci": [130.0 + 6 * i for i in range(10)]})
+    measured = pd.DataFrame({"model_name": names, "value_hours": [0.01 * 2 ** i for i in range(10)]})
+    value, n = eci_per_doubling(measured, eci)
+    assert round(value, 2) == 6.0 and n == 10
+    assert eci_per_doubling(measured.head(5), eci) == (ECI_PER_DOUBLING, 0)
