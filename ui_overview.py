@@ -335,8 +335,8 @@ def render_growth(sb, is_en: bool) -> None:
                 + _t(is_en, "How fast it grows: autonomy, AI specialists and money",
                      "Як швидко зростає: автономність, фахівці ШІ і гроші")
                 + "</div>", unsafe_allow_html=True)
-    st.caption(_t(is_en, "Times more than in December 2023 (÷ means times less) · autonomy shown since 2019 · hover or tap",
-                  "У скільки разів більше, ніж у грудні 2023 (÷ - у стільки разів менше) · автономність з 2019 року · наведіть або торкніться"))
+    st.caption(_t(is_en, "Times more than in December 2023 (÷ means times less) · hover or tap",
+                  "У скільки разів більше, ніж у грудні 2023 (÷ - у стільки разів менше) · наведіть або торкніться"))
     data, err = load_growth(sb)
     if err or not data:
         st.caption(f"⚠️ {err}")
@@ -351,6 +351,12 @@ def render_growth(sb, is_en: bool) -> None:
     except Exception as ex:
         st.caption(f"⚠️ {type(ex).__name__}: {str(ex)[:200]}")
         return
+
+    chart_slot = st.container()                        # графік - над перемикачем
+    since_2019 = st.toggle(_t(is_en, "Show since 2019 (GPT-2)", "Показати з 2019 року (GPT-2)"),
+                           value=True, key="growth_since_2019")
+    if not since_2019:
+        aut = {**aut, "history": aut["history"].iloc[0:0]}
 
     fig = go.Figure()
     # --- гроші: заливка за джерелами від ×1 до лінії капвитрат
@@ -432,7 +438,7 @@ def render_growth(sb, is_en: bool) -> None:
             if label:                                  # на логарифмічній осі y анотації - це log10
                 fig.add_annotation(x=new_set.index[-1], y=math.log10(last_y), text=label,
                                    showarrow=True, arrowhead=0, arrowwidth=1, arrowcolor=C_AUTONOMY,
-                                   ax=-22, ay=12, xanchor="right", font=dict(size=11, color="#0f172a"),
+                                   ax=-22 if aut["history"].empty else -70, ay=12 if aut["history"].empty else 0, xanchor="right", font=dict(size=11, color="#0f172a"),
                                    bgcolor="rgba(255,255,255,0.9)")
         elif aut["estimate"]:
             ex_ = [aut["last_measured"]] + sorted(aut["estimate"])
@@ -465,7 +471,8 @@ def render_growth(sb, is_en: bool) -> None:
                                  ticktext=low_text + ["×1", "×2", "×5", "×10", "×20", "×50", "×100", "×200", "×500", "×1000"]),
                       xaxis=dict(gridcolor="#f8fafc", range=[x_start, x_end],
                                  dtick="M12", tickformat="%Y"))
-    show_chart(fig)
+    with chart_slot:
+        show_chart(fig)
     sq = "display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px;"
     st.markdown("<div style='font-size:0.75rem;color:#475569;margin:-6px 0 8px;'>"
                 + _t(is_en, "Money by source:", "Гроші за джерелами:")
