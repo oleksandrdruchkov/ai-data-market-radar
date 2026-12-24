@@ -39,6 +39,9 @@ HYPERSCALERS = ("AMZN", "GOOGL", "META", "MSFT")
 FIT_FROM = pd.Timestamp("2024-01-01")
 # дві моделі вважаються "нарівні", якщо T50 другої не менший за цю частку T50 першої (наша умовність)
 TIE_SHARE = 0.9
+# Стільки балів Epoch ECI відповідає подвоєнню T50 (METR): підгонка 24.12.2026 на 32 моделях
+# з обома оцінками (R² 0,98; типове відхилення в 1,3 раза). Потрібно лише для моделей без вимірів METR.
+ECI_PER_DOUBLING = 4.9
 
 C_AUTONOMY = "#7F77DD"
 C_PEOPLE = "#1D9E75"
@@ -145,7 +148,7 @@ def load_cn_labs(sb) -> dict:
 def load_growth(_sb) -> tuple[dict | None, str | None]:
     try:
         t50 = _fetch(_sb, "autonomy_t50_frontier")
-        eci = pd.DataFrame(_sb.table("fct_capability_index").select("release_date,eci,display_name").execute().data)
+        eci = pd.DataFrame(_sb.table("fct_capability_index").select("release_date,eci,display_name,ci_low,ci_high").execute().data)
         ai = load_people_monthly(_sb)
         fin = pd.DataFrame(_sb.table("fct_lab_financials")
                            .select("ticker,metric,period_end,value,filed_date")
@@ -242,42 +245,75 @@ def count_text(n: float) -> str:
     return f"{n:,.0f}".replace(",", " ")
 
 
-def simple_figure(aut: dict, new_set: pd.DataFrame, leaders: pd.DataFrame, top: dict | None,
-                  is_en: bool) -> go.Figure:
-    """Головний вигляд: одна лінія - у скільки разів довше завдання, ніж у GPT-2."""
+def trend_series(aut: dict, new_set: pd.DataFrame, measured: pd.DataFrame, eci: pd.DataFrame,
+                 today: pd.Timestamp) -> tuple[pd.DataFrame, float]:
+    """Одна лінія тенденції "скільки GPT-2": виміри METR, а після останнього виміру - перерахунок з ECI.
+    Лідер не стає слабшим, тому береться найбільше значення на кожну дату.
+    Повертає (таблиця з колонками units, estimate, name; години GPT-2)."""
     old, new, unit = gpt2_series(aut, new_set)
+    pts = pd.concat([old, new[~new.index.isin(old.index)]]).sort_index()
+    if pts.empty:
+        return pd.DataFrame(columns=["units", "estimate", "name"]), unit
+    out = pd.DataFrame({"units": pts, "estimate": False, "name": ""})
+    tail = []
+    lead = metr_leaders(measured)
+    if not lead.empty:
+        e = eci.copy()
+        e["release_date"] = pd.to_datetime(e["release_date"])
+        e["eci"] = pd.to_numeric(e["eci"], errors="coerce")
+        e = e.dropna(subset=["release_date", "eci", "display_name"])
+        anchor = e.loc[e["display_name"] == lead["model_name"].iloc[0], "eci"]
+        if not anchor.empty:
+            hours, best = float(lead["value_hours"].iloc[0]), float(anchor.max())
+            since = pd.to_datetime(measured["release_date"]).max()
+            later = e[(e["release_date"] > since) & (e["release_date"] <= today)].sort_values("release_date")
+            base = best
+            for _, r in later.iterrows():
+                if r["eci"] > best:
+                    best = float(r["eci"])
+                    tail.append((r["release_date"], hours * 2 ** ((best - base) / ECI_PER_DOUBLING) / unit,
+                                 True, r["display_name"]))
+    if tail:
+        t = pd.DataFrame(tail, columns=["date", "units", "estimate", "name"])
+        t = t.drop_duplicates("date", keep="last").set_index("date")
+        out = pd.concat([out, t[t.index > out.index.max()]])
+    out["units"] = out["units"].astype(float).cummax()
+    return out, unit
+
+
+def simple_figure(trend: pd.DataFrame, unit: float, is_en: bool) -> go.Figure:
+    """Головний вигляд: одна суцільна лінія - у скільки разів більше завдання, ніж у GPT-2."""
     fig = go.Figure()
-    for series, dash, width, size, symbol in ((old, "solid", 3, 5, "circle"), (new, "dot", 2, 8, "circle-open")):
-        if series.empty:
-            continue
-        fig.add_trace(go.Scatter(
-            x=series.index, y=series, mode="lines+markers", showlegend=False,
-            line=dict(color=C_AUTONOMY, width=width, dash=dash), marker=dict(size=size, symbol=symbol),
-            text=[f"{count_text(v)} × GPT-2 · {duration_text(v * unit, is_en)}" for v in series],
-            hovertemplate="%{x|%m.%Y}: %{text}<extra></extra>"))
-    if not old.empty:
-        fig.add_annotation(x=old.index[0], y=0, text="<b>GPT-2 = 1</b>", showarrow=False, yshift=14, xshift=28)
-    end = new if not new.empty else old
-    if not end.empty:
-        text = f"<b>≈ {count_text(end.iloc[-1])} × GPT-2</b><br>{end.index[-1]:%m.%Y}"
-        if not new.empty and not leaders.empty:
-            text += ": " + " ≈ ".join(short_name(n) for n in leaders["model_name"])
-        if top and (leaders.empty or top["name"] not in set(leaders["model_name"])):
-            text += "<br>" + _t(is_en, "leader now: ", "зараз лідер: ") + short_name(top["name"]) \
-                    + _t(is_en, " (not measured)", " (ще не виміряно)")
-        fig.add_annotation(x=end.index[-1], y=math.log10(end.iloc[-1]), text=text, showarrow=True, arrowhead=0,
-                           arrowwidth=1, arrowcolor=C_AUTONOMY, ax=-36, ay=0, xanchor="right", align="right",
+    if not trend.empty:
+        hover = [f"{count_text(v)} × GPT-2 · " +
+                 (_t(is_en, "estimate from ECI: ", "оцінка за ECI: ") + short_name(n) if est
+                  else duration_text(v * unit, is_en) + " (METR)")
+                 for v, est, n in zip(trend["units"], trend["estimate"], trend["name"])]
+        fig.add_trace(go.Scatter(x=trend.index, y=trend["units"], mode="lines", showlegend=False,
+                                 line=dict(color=C_AUTONOMY, width=3), text=hover,
+                                 hovertemplate="%{x|%m.%Y}: %{text}<extra></extra>"))
+        end = trend.iloc[-1]
+        fig.add_trace(go.Scatter(x=[trend.index[-1]], y=[end["units"]], mode="markers", showlegend=False,
+                                 marker=dict(size=9, color=C_AUTONOMY), hoverinfo="skip"))
+        fig.add_annotation(x=trend.index[0], y=0, text="<b>GPT-2 = 1</b>", showarrow=False, yshift=-1, xshift=44)
+        text = f"<b>≈ {count_text(end['units'])} × GPT-2</b><br>"
+        text += (short_name(end["name"]) + _t(is_en, " (estimate)", " (оцінка)")) if end["estimate"] \
+            else f"{trend.index[-1]:%m.%Y}"
+        fig.add_annotation(x=trend.index[-1], y=math.log10(end["units"]), text=text, showarrow=True, arrowhead=0,
+                           arrowwidth=1, arrowcolor=C_AUTONOMY, ax=-48, ay=0, xanchor="right", align="right",
                            font=dict(size=12, color="#0f172a"), bgcolor="rgba(255,255,255,0.9)")
     ticks = [1, 10, 100, 1000, 10000, 100000]
-    start = old.index[0] if not old.empty else BASE_MONTH
+    start = trend.index[0] if not trend.empty else BASE_MONTH
+    top = math.log10(trend["units"].iloc[-1]) if not trend.empty else 5
     fig.update_layout(height=400, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", hovermode="closest",
                       margin=dict(l=52, r=8, t=8, b=30),
                       font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=11),
-                      yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False, range=[-0.15, 5.6],
+                      yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False,
+                                 range=[-0.15, max(5.6, top + 0.4)],
                                  tickvals=ticks, ticktext=[count_text(v) for v in ticks]),
                       xaxis=dict(gridcolor="#f8fafc", dtick="M12", tickformat="%Y",
                                  range=[start - pd.DateOffset(months=3),
-                                        pd.Timestamp.today().normalize() + pd.DateOffset(months=1)]))
+                                        pd.Timestamp.today().normalize() + pd.DateOffset(months=3)]))
     return fig
 
 
@@ -387,12 +423,47 @@ def money_quarters(fin: pd.DataFrame) -> pd.DataFrame:
     return g[g.index >= BASE_QUARTER_END]
 
 
-def render_how(data: dict, leaders: pd.DataFrame, top: dict | None, is_en: bool) -> None:
+def estimate_range(trend: pd.DataFrame, eci: pd.DataFrame) -> tuple[str, float, float] | None:
+    """Межі кінцевої оцінки "скільки GPT-2" за межами балу ECI моделі (похибка коефіцієнта не входить)."""
+    if trend.empty or not trend["estimate"].iloc[-1] or not {"ci_low", "ci_high"} <= set(eci.columns):
+        return None
+    name, units = trend["name"].iloc[-1], float(trend["units"].iloc[-1])
+    row = eci[eci["display_name"] == name]
+    if row.empty:
+        return None
+    v, lo, hi = (pd.to_numeric(row[c], errors="coerce").iloc[0] for c in ("eci", "ci_low", "ci_high"))
+    if pd.isna(v) or pd.isna(lo) or pd.isna(hi):
+        return None
+    return name, units * 2 ** ((lo - v) / ECI_PER_DOUBLING), units * 2 ** ((hi - v) / ECI_PER_DOUBLING)
+
+
+def trend_note(is_en: bool, span: tuple[str, float, float] | None = None) -> str:
+    """Пояснення лінії головного вигляду для згортки "Як рахуємо"."""
+    note = _t(is_en,
+              f"**The main line.** Up to the last METR measurement it shows measured task length divided by "
+              f"GPT-2's. Newer models have no METR result, so the line is continued from their Epoch ECI: "
+              f"+{ECI_PER_DOUBLING} points is taken as a doubling (our fit on 32 models). This end is an "
+              f"estimate, good to an order of size only.",
+              f"**Головна лінія.** До останнього виміру METR це виміряна довжина завдання, поділена на "
+              f"результат GPT-2. Новіші моделі METR не вимірювала, тому лінію продовжено за їхнім Epoch ECI: "
+              f"+{str(ECI_PER_DOUBLING).replace('.', ',')} бала вважаємо подвоєнням (наша підгонка на 32 "
+              f"моделях). Цей кінець - оцінка, і вірити їй можна лише щодо порядку величини.")
+    if span:
+        name, lo, hi = span
+        note += "\n\n" + _t(is_en,
+                             f"{name}: estimate from the ECI score; possible range {count_text(lo)}–{count_text(hi)} "
+                             f"× GPT-2 (score uncertainty only).",
+                             f"{name}: оцінка за балом ECI; можливий діапазон {count_text(lo)}–{count_text(hi)} "
+                             f"× GPT-2 (лише похибка самого балу).")
+    return note
+
+
+def render_how(data: dict, leaders: pd.DataFrame, top: dict | None, is_en: bool, note: str = "") -> None:
     if leaders.empty:
         return
     with st.expander(_t(is_en, "How we count", "Як рахуємо")):
         measured_to = pd.to_datetime(data["combined"]["release_date"]).max()
-        st.markdown(how_counted(leaders, measured_to, top, is_en))
+        st.markdown((note + "\n\n" if note else "") + how_counted(leaders, measured_to, top, is_en))
 
 
 def render_growth(sb, is_en: bool) -> None:
@@ -414,19 +485,20 @@ def render_growth(sb, is_en: bool) -> None:
         return
 
     chart_slot = st.container()                        # графік - над перемикачем
-    detailed = st.toggle(_t(is_en, "Detailed chart: autonomy, AI specialists, money",
-                            "Детальний графік: автономність, фахівці ШІ, гроші"), value=False, key="growth_detailed")
+    detailed = st.toggle(_t(is_en, "For enthusiasts: scales, measurements, tests",
+                            "Для ентузіастів: шкали, виміри, тести"), value=False, key="growth_detailed")
     title = (_t(is_en, "How fast it grows: autonomy, AI specialists and money",
                 "Як швидко зростає: автономність, фахівці ШІ і гроші") if detailed else
              _t(is_en, "How many GPT-2s fit into the leading model", "Скільки GPT-2 вміщує модель-лідер"))
     title_slot.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin:6px 0 2px;'>"
                         + title + "</div>", unsafe_allow_html=True)
     if not detailed:
-        caption_slot.caption(_t(is_en, "How many times bigger a task (in human working time) the leading model can do than GPT-2 (2019). Not model speed · hover or tap",
-                                "У скільки разів більше завдання (за часом, потрібним людині) під силу моделі-лідеру, ніж GPT-2 (2019). Це не швидкість моделі · наведіть або торкніться"))
+        caption_slot.caption(_t(is_en, "General trend since 2019: how many times bigger a task the leading model can do than GPT-2. Newest part is an estimate · hover or tap",
+                                "Загальна тенденція з 2019 року: у скільки разів більше завдання під силу моделі-лідеру, ніж GPT-2. Найсвіжіша частина - оцінка · наведіть або торкніться"))
         with chart_slot:
-            show_chart(simple_figure(aut, new_set, leaders, top, is_en))
-        render_how(data, leaders, top, is_en)
+            trend, unit = trend_series(aut, new_set, data.get("combined"), data["eci"], pd.Timestamp.today())
+            show_chart(simple_figure(trend, unit, is_en))
+        render_how(data, leaders, top, is_en, trend_note(is_en, estimate_range(trend, data["eci"])))
         return
     caption_slot.caption(_t(is_en, "Times more than in December 2023 · one scale for all three lines · hover or tap for details",
                             "У скільки разів більше, ніж у грудні 2023 · одна шкала для трьох ліній · наведіть або торкніться"))
