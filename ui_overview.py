@@ -41,7 +41,9 @@ FIT_FROM = pd.Timestamp("2024-01-01")
 TIE_SHARE = 0.9
 # Стільки балів Epoch ECI відповідає подвоєнню T50 (METR): підгонка 24.12.2026 на 32 моделях
 # з обома оцінками (R² 0,98; типове відхилення в 1,3 раза). Потрібно лише для моделей без вимірів METR.
-ECI_PER_DOUBLING = 4.9
+ECI_PER_DOUBLING = 4.9                                  # запасне значення, якщо пар для підгонки замало
+METR_RELIABLE_H = 16                                    # довші виміри METR називає ненадійними
+FIT_MIN_PAIRS = 8
 # Запасне джерело (Artificial Analysis) вмикається, коли найновіша модель в Epoch ECI на стільки днів
 # старша за найновішу в AA; коефіцієнт AA -> ECI рахується щоразу з моделей, які є в обох (не менше AA_MIN_PAIRS).
 ECI_STALE_DAYS = 90
@@ -261,11 +263,11 @@ def model_key(name: str) -> str:
     return re.sub(r"[^a-z0-9.]+", "", n)
 
 
-def with_backup(eci: pd.DataFrame, aa: pd.DataFrame | None) -> tuple[pd.DataFrame, dict | None]:
-    """Якщо Epoch ECI перестав оновлюватись, додає новіші моделі з Artificial Analysis, перераховані в ECI.
-    Повертає (таблиця ECI, відомості про перерахунок або None, якщо запасне джерело не потрібне)."""
+def aa_pairs(eci: pd.DataFrame, aa: pd.DataFrame | None):
+    """Зіставляє AA з ECI за назвою (лише найновіша версія індексу).
+    Повертає (AA, ECI, пари, нахил, зсув) або None, якщо пар замало для перерахунку."""
     if aa is None or aa.empty or eci.empty:
-        return eci, None
+        return None
     a = aa.copy()
     a["release_date"] = pd.to_datetime(a["release_date"])
     a["intelligence"] = pd.to_numeric(a["intelligence"], errors="coerce")
@@ -274,17 +276,64 @@ def with_backup(eci: pd.DataFrame, aa: pd.DataFrame | None) -> tuple[pd.DataFram
     e["release_date"] = pd.to_datetime(e["release_date"])
     e["eci"] = pd.to_numeric(e["eci"], errors="coerce")
     e = e.dropna(subset=["release_date", "eci", "display_name"])
-    if a.empty or e.empty or (a["release_date"].max() - e["release_date"].max()).days <= ECI_STALE_DAYS:
-        return eci, None
-    newest = a.loc[a["release_date"].idxmax()]
-    a = a[a["index_version"].fillna("") == ("" if pd.isna(newest["index_version"]) else newest["index_version"])]
+    if a.empty or e.empty:
+        return None
+    version = a.loc[a["release_date"].idxmax(), "index_version"]
+    a = a[a["index_version"].fillna("") == ("" if pd.isna(version) else version)]
     a = a.assign(k=a["model_name"].map(model_key)).sort_values("intelligence").drop_duplicates("k", keep="last")
     pairs = a.merge(e.assign(k=e["display_name"].map(model_key)).sort_values("eci")
                     .drop_duplicates("k", keep="last")[["k", "eci"]], on="k")
     if len(pairs) < AA_MIN_PAIRS or pairs["intelligence"].nunique() < 2:
-        return eci, None
+        return None
     slope, start = np.polyfit(pairs["intelligence"].astype(float), pairs["eci"].astype(float), 1)
-    if slope <= 0:
+    return (a, e, pairs, slope, start) if slope > 0 else None
+
+
+def with_aa_correction(eci: pd.DataFrame, aa: pd.DataFrame | None) -> tuple[pd.DataFrame, int]:
+    """Для моделей, які оцінили обидва, бал - середнє Epoch ECI та балу AA, переведеного в ECI.
+    Повертає (таблиця ECI, скільки моделей скориговано)."""
+    found = aa_pairs(eci, aa)
+    if found is None:
+        return eci, 0
+    a, _, _, slope, start = found
+    second = dict(zip(a["k"], start + slope * a["intelligence"]))
+    out = eci.copy()
+    other = out["display_name"].map(lambda n: second.get(model_key(n)) if pd.notna(n) else None)
+    own = pd.to_numeric(out["eci"], errors="coerce")
+    both = other.notna() & own.notna()
+    out["eci"] = own.where(~both, (own + pd.to_numeric(other, errors="coerce")) / 2)
+    return out, int(both.sum())
+
+
+def eci_per_doubling(measured: pd.DataFrame | None, eci: pd.DataFrame) -> tuple[float, int]:
+    """Скільки балів ECI відповідає подвоєнню T50: підгонка на моделях, які мають і вимір METR
+    (не довший за METR_RELIABLE_H), і ECI. Повертає (бали, кількість пар); 0 пар - взято запасне значення."""
+    if measured is None or measured.empty or eci.empty:
+        return ECI_PER_DOUBLING, 0
+    m = measured.assign(k=measured["model_name"].map(model_key),
+                        h=pd.to_numeric(measured["value_hours"], errors="coerce"))
+    m = m[(m["h"] > 0) & (m["h"] <= METR_RELIABLE_H)].drop_duplicates("k")
+    e = eci.dropna(subset=["display_name"])
+    e = e.assign(k=e["display_name"].map(model_key), x=pd.to_numeric(e["eci"], errors="coerce"))
+    p = m.merge(e.dropna(subset=["x"]).sort_values("x").drop_duplicates("k", keep="last")[["k", "x"]], on="k")
+    if len(p) < FIT_MIN_PAIRS or p["x"].nunique() < 2:
+        return ECI_PER_DOUBLING, 0
+    y = np.log2(p["h"].astype(float))
+    slope, start = np.polyfit(p["x"].astype(float), y, 1)
+    r2 = 1 - ((y - start - slope * p["x"]) ** 2).sum() / ((y - y.mean()) ** 2).sum()
+    if slope <= 0 or r2 < 0.9 or not 3 <= 1 / slope <= 10:     # підгонці, що розсипалась, не віримо
+        return ECI_PER_DOUBLING, 0
+    return float(1 / slope), len(p)
+
+
+def with_backup(eci: pd.DataFrame, aa: pd.DataFrame | None) -> tuple[pd.DataFrame, dict | None]:
+    """Якщо Epoch ECI перестав оновлюватись, додає новіші моделі з Artificial Analysis, перераховані в ECI.
+    Повертає (таблиця ECI, відомості про перерахунок або None, якщо запасне джерело не потрібне)."""
+    found = aa_pairs(eci, aa)
+    if found is None:
+        return eci, None
+    a, e, pairs, slope, start = found
+    if (a["release_date"].max() - e["release_date"].max()).days <= ECI_STALE_DAYS:
         return eci, None
     later = a[a["release_date"] > e["release_date"].max()]
     add = pd.DataFrame({"display_name": later["model_name"], "release_date": later["release_date"],
@@ -294,7 +343,7 @@ def with_backup(eci: pd.DataFrame, aa: pd.DataFrame | None) -> tuple[pd.DataFram
 
 
 def trend_series(aut: dict, new_set: pd.DataFrame, measured: pd.DataFrame, eci: pd.DataFrame,
-                 today: pd.Timestamp) -> tuple[pd.DataFrame, float]:
+                 today: pd.Timestamp, per_doubling: float = ECI_PER_DOUBLING) -> tuple[pd.DataFrame, float]:
     """Одна лінія тенденції "скільки GPT-2": виміри METR, а після останнього виміру - перерахунок з ECI.
     Лідер не стає слабшим, тому береться найбільше значення на кожну дату.
     Повертає (таблиця з колонками units, estimate, name; години GPT-2)."""
@@ -319,7 +368,7 @@ def trend_series(aut: dict, new_set: pd.DataFrame, measured: pd.DataFrame, eci: 
             for _, r in later.iterrows():
                 if r["eci"] > best:
                     best = float(r["eci"])
-                    tail.append((r["release_date"], hours * 2 ** ((best - base) / ECI_PER_DOUBLING) / unit,
+                    tail.append((r["release_date"], hours * 2 ** ((best - base) / per_doubling) / unit,
                                  True, r["display_name"]))
     if tail:
         t = pd.DataFrame(tail, columns=["date", "units", "estimate", "name"])
@@ -471,7 +520,8 @@ def money_quarters(fin: pd.DataFrame) -> pd.DataFrame:
     return g[g.index >= BASE_QUARTER_END]
 
 
-def estimate_range(trend: pd.DataFrame, eci: pd.DataFrame) -> tuple[str, float, float] | None:
+def estimate_range(trend: pd.DataFrame, eci: pd.DataFrame,
+                   per_doubling: float = ECI_PER_DOUBLING) -> tuple[str, float, float] | None:
     """Межі кінцевої оцінки "скільки GPT-2" за межами балу ECI моделі (похибка коефіцієнта не входить)."""
     if trend.empty or not trend["estimate"].iloc[-1] or not {"ci_low", "ci_high"} <= set(eci.columns):
         return None
@@ -482,20 +532,32 @@ def estimate_range(trend: pd.DataFrame, eci: pd.DataFrame) -> tuple[str, float, 
     v, lo, hi = (pd.to_numeric(row[c], errors="coerce").iloc[0] for c in ("eci", "ci_low", "ci_high"))
     if pd.isna(v) or pd.isna(lo) or pd.isna(hi):
         return None
-    return name, units * 2 ** ((lo - v) / ECI_PER_DOUBLING), units * 2 ** ((hi - v) / ECI_PER_DOUBLING)
+    return name, units * 2 ** ((lo - v) / per_doubling), units * 2 ** ((hi - v) / per_doubling)
 
 
-def trend_note(is_en: bool, span: tuple[str, float, float] | None = None) -> str:
+def trend_note(is_en: bool, span: tuple[str, float, float] | None = None,
+               per_doubling: float = ECI_PER_DOUBLING, pairs: int = 0, corrected: int = 0) -> str:
     """Пояснення лінії головного вигляду для згортки "Як рахуємо"."""
+    value = f"{per_doubling:.1f}"
+    basis_en = (f"recalculated now on {pairs} models with both a METR result (up to {METR_RELIABLE_H} h) and ECI"
+                if pairs else "a fixed fallback: too few models to refit")
+    basis_uk = (f"перераховано зараз за {pairs} моделями, які мають і вимір METR (до {METR_RELIABLE_H} год), і ECI"
+                if pairs else "стале запасне значення: моделей для перерахунку замало")
     note = _t(is_en,
               f"**The main line.** Up to the last METR measurement it shows measured task length divided by "
               f"GPT-2's. Newer models have no METR result, so the line is continued from their Epoch ECI: "
-              f"+{ECI_PER_DOUBLING} points is taken as a doubling (our fit on 32 models). This end is an "
-              f"estimate, good to an order of size only.",
+              f"+{value} points is taken as a doubling ({basis_en}). This end is an estimate, good to an "
+              f"order of size only.",
               f"**Головна лінія.** До останнього виміру METR це виміряна довжина завдання, поділена на "
               f"результат GPT-2. Новіші моделі METR не вимірювала, тому лінію продовжено за їхнім Epoch ECI: "
-              f"+{str(ECI_PER_DOUBLING).replace('.', ',')} бала вважаємо подвоєнням (наша підгонка на 32 "
-              f"моделях). Цей кінець - оцінка, і вірити їй можна лише щодо порядку величини.")
+              f"+{value.replace('.', ',')} бала вважаємо подвоєнням ({basis_uk}). Цей кінець - оцінка, "
+              f"і вірити їй можна лише щодо порядку величини.")
+    if corrected:
+        note += "\n\n" + _t(is_en,
+                             f"**Second opinion.** For {corrected} models also rated by Artificial Analysis the "
+                             f"score is the average of the two, with AA converted to the ECI scale.",
+                             f"**Друга думка.** Для {corrected} моделей, які оцінила й Artificial Analysis, бал - "
+                             f"середнє двох оцінок (бал AA переведено у шкалу ECI).")
     if span:
         name, lo, hi = span
         note += "\n\n" + _t(is_en,
@@ -560,10 +622,16 @@ def render_growth(sb, is_en: bool) -> None:
         caption_slot.caption(_t(is_en, "General trend since 2019: how many times bigger a task the leading model can do than GPT-2. Newest part is an estimate · hover or tap",
                                 "Загальна тенденція з 2019 року: у скільки разів більше завдання під силу моделі-лідеру, ніж GPT-2. Найсвіжіша частина - оцінка · наведіть або торкніться"))
         with chart_slot:
+            adjusted, corrected = with_aa_correction(data["eci"], data.get("aa"))
+            per_doubling, pairs = eci_per_doubling(data.get("combined"), adjusted)
             filled, backup = with_backup(data["eci"], data.get("aa"))
-            trend, unit = trend_series(aut, new_set, data.get("combined"), filled, pd.Timestamp.today())
+            if backup:                                  # нові моделі з AA додаються до скоригованих балів
+                adjusted = pd.concat([adjusted, filled[filled["display_name"].isin(backup["names"])]],
+                                     ignore_index=True)
+            trend, unit = trend_series(aut, new_set, data.get("combined"), adjusted, pd.Timestamp.today(),
+                                       per_doubling)
             show_chart(simple_figure(trend, unit, is_en))
-        note = trend_note(is_en, estimate_range(trend, data["eci"]))
+        note = trend_note(is_en, estimate_range(trend, data["eci"], per_doubling), per_doubling, pairs, corrected)
         note += aa_note(data.get("aa"), backup, is_en)
         render_how(data, leaders, top, is_en, note)
         return
