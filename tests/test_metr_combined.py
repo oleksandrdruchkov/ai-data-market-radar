@@ -20,3 +20,27 @@ def test_leader_by_month_only_after_old_series():
 def test_no_data():
     assert combined_frontier(pd.DataFrame(), pd.Timestamp("2026-04-01")).empty
     assert combined_frontier(None, pd.Timestamp("2026-04-01")).empty
+
+
+def test_leader_label_and_eci_top():
+    """Підпис лідера: двоє, якщо другий не менший за 90% першого; назви й години з даних."""
+    import pandas as pd
+    from ui_overview import eci_top, how_counted, leader_label, metr_leaders, short_name
+
+    rows = pd.DataFrame([
+        {"model_name": "GPT-6 Astra", "release_date": "2026-09-03", "value_hours": 40.27, "ci_low": 13.19, "ci_high": 2645},
+        {"model_name": "Claude Opus 5.5", "release_date": "2026-09-22", "value_hours": 38.96, "ci_low": 11.91, "ci_high": 1253},
+        {"model_name": "Claude Fable 5.1", "release_date": "2026-09-01", "value_hours": 30.21, "ci_low": 11.98, "ci_high": 308},
+    ])
+    leaders = metr_leaders(rows)
+    assert leader_label(leaders, False) == "Astra ≈ Opus 5.5 · ~40 год"
+    assert leader_label(metr_leaders(rows.iloc[[0, 2]]), False) == "Astra · ~40 год"
+    assert leader_label(metr_leaders(rows.iloc[0:0]), False) == ""
+    assert short_name("GPT-5.5") == "GPT-5.5"
+    eci = pd.DataFrame([{"release_date": "2026-09-03", "eci": 169.4, "display_name": "A"},
+                        {"release_date": "2026-12-11", "eci": 175.0, "display_name": "B"},
+                        {"release_date": "2027-05-01", "eci": 190.0, "display_name": "C"}])
+    top = eci_top(eci, pd.Timestamp("2026-12-24"))
+    assert top["name"] == "B"
+    text = how_counted(leaders, pd.Timestamp("2026-09-22"), top, False)
+    assert "22.09.2026" in text and "B (175.0" in text and "Claude Opus 5.5: 39.0" in text

@@ -22,6 +22,7 @@ ui_overview.py
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -36,6 +37,8 @@ BASE_MONTH = pd.Timestamp("2023-12-01")
 BASE_QUARTER_END = pd.Timestamp("2023-12-31")
 HYPERSCALERS = ("AMZN", "GOOGL", "META", "MSFT")
 FIT_FROM = pd.Timestamp("2024-01-01")
+# дві моделі вважаються "нарівні", якщо T50 другої не менший за цю частку T50 першої (наша умовність)
+TIE_SHARE = 0.9
 
 C_AUTONOMY = "#7F77DD"
 C_PEOPLE = "#1D9E75"
@@ -142,7 +145,7 @@ def load_cn_labs(sb) -> dict:
 def load_growth(_sb) -> tuple[dict | None, str | None]:
     try:
         t50 = _fetch(_sb, "autonomy_t50_frontier")
-        eci = pd.DataFrame(_sb.table("fct_capability_index").select("release_date,eci").execute().data)
+        eci = pd.DataFrame(_sb.table("fct_capability_index").select("release_date,eci,display_name").execute().data)
         ai = load_people_monthly(_sb)
         fin = pd.DataFrame(_sb.table("fct_lab_financials")
                            .select("ticker,metric,period_end,value,filed_date")
@@ -206,6 +209,78 @@ def combined_frontier(rows: pd.DataFrame, after: pd.Timestamp) -> pd.DataFrame:
     return pd.DataFrame.from_dict(out, orient="index", columns=cols)
 
 
+def short_name(name: str) -> str:
+    """"Claude Opus 5.5" -> "Opus 5.5", "GPT-6 Astra" -> "Astra"; "GPT-5.5" лишається як є."""
+    return re.sub(r"^(Claude|GPT-[\d.]+)\s+", "", str(name).strip())
+
+
+def metr_leaders(rows: pd.DataFrame) -> pd.DataFrame:
+    """Лідер за останніми вимірами METR об'єднаного набору і, якщо є, друга модель "нарівні" з ним."""
+    cols = ["model_name", "release_date", "value_hours", "ci_low", "ci_high"]
+    if rows is None or rows.empty:
+        return pd.DataFrame(columns=cols)
+    r = rows.copy()
+    r["release_date"] = pd.to_datetime(r["release_date"])
+    for c in ("value_hours", "ci_low", "ci_high"):
+        r[c] = pd.to_numeric(r[c], errors="coerce")
+    r = r.dropna(subset=["release_date", "value_hours"]).sort_values("value_hours", ascending=False)
+    if r.empty:
+        return pd.DataFrame(columns=cols)
+    return r[r["value_hours"] >= TIE_SHARE * r["value_hours"].iloc[0]].head(2)[cols]
+
+
+def leader_label(leaders: pd.DataFrame, is_en: bool) -> str:
+    if leaders.empty:
+        return ""
+    names = " ≈ ".join(short_name(n) for n in leaders["model_name"])
+    return f"{names} · ~{leaders['value_hours'].iloc[0]:.0f} " + _t(is_en, "h", "год")
+
+
+def eci_top(eci: pd.DataFrame, today: pd.Timestamp) -> dict | None:
+    """Найсильніша за Epoch ECI модель з випущених на сьогодні."""
+    e = eci.copy()
+    e["release_date"] = pd.to_datetime(e["release_date"])
+    e["eci"] = pd.to_numeric(e["eci"], errors="coerce")
+    e = e.dropna(subset=["release_date", "eci", "display_name"])
+    e = e[e["release_date"] <= today]
+    if e.empty:
+        return None
+    top = e.loc[e["eci"].idxmax()]
+    return {"name": top["display_name"], "eci": float(top["eci"]), "date": top["release_date"]}
+
+
+def how_counted(leaders: pd.DataFrame, measured_to: pd.Timestamp, top: dict | None, is_en: bool) -> str:
+    """Текст згортки "Як рахуємо"; усі числа й назви - з бази."""
+    h = _t(is_en, "h", "год")
+    lines = [_t(is_en, f"**Label on the chart:** longest task by METR (T50) among measured models.",
+                "**Підпис на графіку:** найдовше завдання за METR (T50) серед виміряних моделей.")]
+    for _, r in leaders.iterrows():
+        line = f"- {r['model_name']}: {r['value_hours']:.1f} {h}"
+        if pd.notna(r["ci_low"]) and pd.notna(r["ci_high"]):
+            line += _t(is_en, ", 95% range ", ", межі 95%: ") + f"{r['ci_low']:.0f}–{r['ci_high']:.0f} {h}"
+        lines.append(line)
+    lines.append("")
+    lines.append(_t(is_en,
+                    f"Two names with ≈ mean the second result is at least {TIE_SHARE:.0%} of the first "
+                    f"(our convention): the difference is too small to call a single leader.",
+                    f"Дві назви зі знаком ≈: другий результат не менший за {TIE_SHARE:.0%} першого (наша "
+                    f"умовність), різниця замала, щоб називати одного лідера."))
+    lines.append("")
+    lines.append(_t(is_en,
+                    f"**How fresh:** the newest model measured by METR was released on {measured_to:%d.%m.%Y}. "
+                    f"METR does not measure every model, and does it irregularly.",
+                    f"**Наскільки свіже:** найновіша виміряна METR модель вийшла {measured_to:%d.%m.%Y}. "
+                    f"METR вимірює не всі моделі й нерегулярно."))
+    if top:
+        lines.append("")
+        lines.append(_t(is_en,
+                        f"**Second source, Epoch ECI (a composite score, not hours):** the top model today is "
+                        f"{top['name']} ({top['eci']:.1f}, released {top['date']:%d.%m.%Y}).",
+                        f"**Друге джерело, Epoch ECI (зведений бал, не години):** сьогодні найвище "
+                        f"{top['name']} ({top['eci']:.1f}, випуск {top['date']:%d.%m.%Y})."))
+    return "\n".join(lines)
+
+
 def money_quarters(fin: pd.DataFrame) -> pd.DataFrame:
     """Квартали з даними всіх чотирьох компаній: капвитрати і частки джерел надходжень."""
     f = fin.copy()
@@ -243,6 +318,8 @@ def render_growth(sb, is_en: bool) -> None:
         money = money_quarters(data["fin"])
         people = people_growth(data["ai"], BASE_MONTH)
         new_set = combined_frontier(data.get("combined"), aut["last_measured"])
+        leaders = metr_leaders(data.get("combined"))
+        top = eci_top(data["eci"], pd.Timestamp.today())
     except Exception as ex:
         st.caption(f"⚠️ {type(ex).__name__}: {str(ex)[:200]}")
         return
@@ -309,6 +386,13 @@ def render_growth(sb, is_en: bool) -> None:
                 name=_t(is_en, "updated METR test", "оновлений тест METR"), legendrank=2, text=tips,
                 hovertemplate=_t(is_en, "%{x|%b %Y} · updated METR test<br>%{text}<br>×%{y:.0f}<extra></extra>",
                                  "%{x|%m.%Y} · оновлений тест METR<br>%{text}<br>×%{y:.0f}<extra></extra>")))
+            last_y = new_set["value_hours"].iloc[-1] / b0
+            label = leader_label(leaders, is_en)
+            if label:                                  # на логарифмічній осі y анотації - це log10
+                fig.add_annotation(x=new_set.index[-1], y=math.log10(last_y), text=f"<b>{label}</b>",
+                                   showarrow=True, arrowhead=0, arrowwidth=1, arrowcolor=C_AUTONOMY,
+                                   ax=-45, ay=-22, xanchor="right", font=dict(size=12, color="#0f172a"),
+                                   bgcolor="rgba(255,255,255,0.9)")
         elif aut["estimate"]:
             ex_ = [aut["last_measured"]] + sorted(aut["estimate"])
             mid = [meas.iloc[-1] / b0] + [aut["estimate"][m][0] / b0 for m in ex_[1:]]
@@ -342,6 +426,11 @@ def render_growth(sb, is_en: bool) -> None:
                 + f"<span style='{sq}background:{C_DEBT}'></span>" + _t(is_en, "debt", "борг")
                 + f"<span style='{sq}background:{C_EQUITY}'></span>" + _t(is_en, "share sales", "продаж акцій")
                 + "</div>", unsafe_allow_html=True)
+
+    if not leaders.empty:
+        with st.expander(_t(is_en, "How we count", "Як рахуємо")):
+            measured_to = pd.to_datetime(data["combined"]["release_date"]).max()
+            st.markdown(how_counted(leaders, measured_to, top, is_en))
 
     c1, c2, c3 = st.columns(3)
     with c1:
