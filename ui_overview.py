@@ -148,7 +148,7 @@ def load_cn_labs(sb) -> dict:
 def load_growth(_sb) -> tuple[dict | None, str | None]:
     try:
         t50 = _fetch(_sb, "autonomy_t50_frontier")
-        eci = pd.DataFrame(_sb.table("fct_capability_index").select("release_date,eci,display_name").execute().data)
+        eci = pd.DataFrame(_sb.table("fct_capability_index").select("release_date,eci,display_name,ci_low,ci_high").execute().data)
         ai = load_people_monthly(_sb)
         fin = pd.DataFrame(_sb.table("fct_lab_financials")
                            .select("ticker,metric,period_end,value,filed_date")
@@ -423,9 +423,23 @@ def money_quarters(fin: pd.DataFrame) -> pd.DataFrame:
     return g[g.index >= BASE_QUARTER_END]
 
 
-def trend_note(is_en: bool) -> str:
+def estimate_range(trend: pd.DataFrame, eci: pd.DataFrame) -> tuple[str, float, float] | None:
+    """Межі кінцевої оцінки "скільки GPT-2" за межами балу ECI моделі (похибка коефіцієнта не входить)."""
+    if trend.empty or not trend["estimate"].iloc[-1] or not {"ci_low", "ci_high"} <= set(eci.columns):
+        return None
+    name, units = trend["name"].iloc[-1], float(trend["units"].iloc[-1])
+    row = eci[eci["display_name"] == name]
+    if row.empty:
+        return None
+    v, lo, hi = (pd.to_numeric(row[c], errors="coerce").iloc[0] for c in ("eci", "ci_low", "ci_high"))
+    if pd.isna(v) or pd.isna(lo) or pd.isna(hi):
+        return None
+    return name, units * 2 ** ((lo - v) / ECI_PER_DOUBLING), units * 2 ** ((hi - v) / ECI_PER_DOUBLING)
+
+
+def trend_note(is_en: bool, span: tuple[str, float, float] | None = None) -> str:
     """Пояснення лінії головного вигляду для згортки "Як рахуємо"."""
-    return _t(is_en,
+    note = _t(is_en,
               f"**The main line.** Up to the last METR measurement it shows measured task length divided by "
               f"GPT-2's. Newer models have no METR result, so the line is continued from their Epoch ECI: "
               f"+{ECI_PER_DOUBLING} points is taken as a doubling (our fit on 32 models). This end is an "
@@ -434,6 +448,14 @@ def trend_note(is_en: bool) -> str:
               f"результат GPT-2. Новіші моделі METR не вимірювала, тому лінію продовжено за їхнім Epoch ECI: "
               f"+{str(ECI_PER_DOUBLING).replace('.', ',')} бала вважаємо подвоєнням (наша підгонка на 32 "
               f"моделях). Цей кінець - оцінка, і вірити їй можна лише щодо порядку величини.")
+    if span:
+        name, lo, hi = span
+        note += "\n\n" + _t(is_en,
+                             f"{name}: estimate from the ECI score; possible range {count_text(lo)}–{count_text(hi)} "
+                             f"× GPT-2 (score uncertainty only).",
+                             f"{name}: оцінка за балом ECI; можливий діапазон {count_text(lo)}–{count_text(hi)} "
+                             f"× GPT-2 (лише похибка самого балу).")
+    return note
 
 
 def render_how(data: dict, leaders: pd.DataFrame, top: dict | None, is_en: bool, note: str = "") -> None:
@@ -476,7 +498,7 @@ def render_growth(sb, is_en: bool) -> None:
         with chart_slot:
             trend, unit = trend_series(aut, new_set, data.get("combined"), data["eci"], pd.Timestamp.today())
             show_chart(simple_figure(trend, unit, is_en))
-        render_how(data, leaders, top, is_en, trend_note(is_en))
+        render_how(data, leaders, top, is_en, trend_note(is_en, estimate_range(trend, data["eci"])))
         return
     caption_slot.caption(_t(is_en, "Times more than in December 2023 · one scale for all three lines · hover or tap for details",
                             "У скільки разів більше, ніж у грудні 2023 · одна шкала для трьох ліній · наведіть або торкніться"))

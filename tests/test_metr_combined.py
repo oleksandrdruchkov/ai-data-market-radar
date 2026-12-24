@@ -91,3 +91,16 @@ def test_trend_continues_from_eci_after_last_measurement():
     assert unit == 0.001
     assert trend["units"].round().tolist() == [1, 10000, 10000, 40000, 80000]  # лідер не слабшає
     assert trend["name"].iloc[-1] == "Ada" and trend["estimate"].tolist() == [False] * 4 + [True]
+
+
+def test_estimate_range_follows_eci_bounds():
+    import pandas as pd
+    from ui_overview import ECI_PER_DOUBLING, estimate_range, trend_note
+
+    trend = pd.DataFrame({"units": [1000.0], "estimate": [True], "name": ["Ada"]})
+    eci = pd.DataFrame({"display_name": ["Ada"], "eci": [170.0], "ci_low": [170.0 - ECI_PER_DOUBLING],
+                        "ci_high": [170.0 + ECI_PER_DOUBLING]})
+    name, lo, hi = estimate_range(trend, eci)
+    assert (name, round(lo), round(hi)) == ("Ada", 500, 2000)
+    assert "500–2 000" in trend_note(False, (name, lo, hi))
+    assert estimate_range(trend.assign(estimate=False), eci) is None
