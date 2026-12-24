@@ -81,6 +81,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: python -m collectors.epoch_horizons
 
+      - name: Artificial Analysis Intelligence Index (запасне джерело; sql/051)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        env:
+          ARTIFICIAL_ANALYSIS_API_KEY: ${{ secrets.ARTIFICIAL_ANALYSIS_API_KEY }}
+        run: python -m collectors.aa_index
+
       - name: Remote Labor Index + open-weight lag (Epoch; sql/036)
         if: ${{ !cancelled() }}
         run: python -m collectors.epoch_extra
