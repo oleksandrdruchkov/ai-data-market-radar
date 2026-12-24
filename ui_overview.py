@@ -42,6 +42,10 @@ TIE_SHARE = 0.9
 # Стільки балів Epoch ECI відповідає подвоєнню T50 (METR): підгонка 24.12.2026 на 32 моделях
 # з обома оцінками (R² 0,98; типове відхилення в 1,3 раза). Потрібно лише для моделей без вимірів METR.
 ECI_PER_DOUBLING = 4.9
+# Запасне джерело (Artificial Analysis) вмикається, коли найновіша модель в Epoch ECI на стільки днів
+# старша за найновішу в AA; коефіцієнт AA -> ECI рахується щоразу з моделей, які є в обох (не менше AA_MIN_PAIRS).
+ECI_STALE_DAYS = 90
+AA_MIN_PAIRS = 8
 
 C_AUTONOMY = "#7F77DD"
 C_PEOPLE = "#1D9E75"
@@ -159,7 +163,12 @@ def load_growth(_sb) -> tuple[dict | None, str | None]:
                                 .select("model_name,release_date,value_hours,ci_low,ci_high")
                                 .eq("source", "METR").eq("metric", "T50_combined")
                                 .eq("is_synthetic", False).execute().data)
-        return {"t50": t50, "eci": eci, "ai": ai, "fin": fin, "combined": combined,
+        try:                                             # запасне джерело: таблиці може ще не бути
+            aa = pd.DataFrame(_sb.table("fct_aa_index")
+                              .select("model_name,release_date,intelligence,index_version").execute().data)
+        except Exception:
+            aa = pd.DataFrame()
+        return {"t50": t50, "eci": eci, "ai": ai, "fin": fin, "combined": combined, "aa": aa,
                 "cn_labs": load_cn_labs(_sb)}, None
     except Exception as ex:
         return None, str(ex)[:300]
@@ -245,6 +254,45 @@ def count_text(n: float) -> str:
     return f"{n:,.0f}".replace(",", " ")
 
 
+def model_key(name: str) -> str:
+    """Назва моделі без рівня зусиль: "Claude Opus 5.6 (max)" і "claude opus 5.6" - одна модель."""
+    n = re.sub(r"\([^)]*\)", "", str(name).lower())
+    n = re.sub(r"\b(max|xhigh|high|medium|low)\b", "", n)
+    return re.sub(r"[^a-z0-9.]+", "", n)
+
+
+def with_backup(eci: pd.DataFrame, aa: pd.DataFrame | None) -> tuple[pd.DataFrame, dict | None]:
+    """Якщо Epoch ECI перестав оновлюватись, додає новіші моделі з Artificial Analysis, перераховані в ECI.
+    Повертає (таблиця ECI, відомості про перерахунок або None, якщо запасне джерело не потрібне)."""
+    if aa is None or aa.empty or eci.empty:
+        return eci, None
+    a = aa.copy()
+    a["release_date"] = pd.to_datetime(a["release_date"])
+    a["intelligence"] = pd.to_numeric(a["intelligence"], errors="coerce")
+    a = a.dropna(subset=["release_date", "intelligence", "model_name"])
+    e = eci.copy()
+    e["release_date"] = pd.to_datetime(e["release_date"])
+    e["eci"] = pd.to_numeric(e["eci"], errors="coerce")
+    e = e.dropna(subset=["release_date", "eci", "display_name"])
+    if a.empty or e.empty or (a["release_date"].max() - e["release_date"].max()).days <= ECI_STALE_DAYS:
+        return eci, None
+    newest = a.loc[a["release_date"].idxmax()]
+    a = a[a["index_version"].fillna("") == ("" if pd.isna(newest["index_version"]) else newest["index_version"])]
+    a = a.assign(k=a["model_name"].map(model_key)).sort_values("intelligence").drop_duplicates("k", keep="last")
+    pairs = a.merge(e.assign(k=e["display_name"].map(model_key)).sort_values("eci")
+                    .drop_duplicates("k", keep="last")[["k", "eci"]], on="k")
+    if len(pairs) < AA_MIN_PAIRS or pairs["intelligence"].nunique() < 2:
+        return eci, None
+    slope, start = np.polyfit(pairs["intelligence"].astype(float), pairs["eci"].astype(float), 1)
+    if slope <= 0:
+        return eci, None
+    later = a[a["release_date"] > e["release_date"].max()]
+    add = pd.DataFrame({"display_name": later["model_name"], "release_date": later["release_date"],
+                        "eci": start + slope * later["intelligence"]})
+    info = {"since": e["release_date"].max(), "pairs": len(pairs), "names": set(later["model_name"])}
+    return pd.concat([e, add], ignore_index=True), info
+
+
 def trend_series(aut: dict, new_set: pd.DataFrame, measured: pd.DataFrame, eci: pd.DataFrame,
                  today: pd.Timestamp) -> tuple[pd.DataFrame, float]:
     """Одна лінія тенденції "скільки GPT-2": виміри METR, а після останнього виміру - перерахунок з ECI.
@@ -286,7 +334,7 @@ def simple_figure(trend: pd.DataFrame, unit: float, is_en: bool) -> go.Figure:
     fig = go.Figure()
     if not trend.empty:
         hover = [f"{count_text(v)} × GPT-2 · " +
-                 (_t(is_en, "estimate from ECI: ", "оцінка за ECI: ") + short_name(n) if est
+                 (_t(is_en, "estimate from test scores: ", "оцінка за балами тестів: ") + short_name(n) if est
                   else duration_text(v * unit, is_en) + " (METR)")
                  for v, est, n in zip(trend["units"], trend["estimate"], trend["name"])]
         fig.add_trace(go.Scatter(x=trend.index, y=trend["units"], mode="lines", showlegend=False,
@@ -458,6 +506,22 @@ def trend_note(is_en: bool, span: tuple[str, float, float] | None = None) -> str
     return note
 
 
+def aa_note(aa: pd.DataFrame | None, backup: dict | None, is_en: bool) -> str:
+    """Посилання на Artificial Analysis (обов'язкове за умовами API) і чи увімкнено запасне джерело."""
+    if aa is None or aa.empty:
+        return ""
+    link = "[Artificial Analysis](https://artificialanalysis.ai/)"
+    if backup:
+        return "\n\n" + _t(is_en,
+                            f"**Backup source on:** Epoch ECI has no models after {backup['since']:%d.%m.%Y}; newer "
+                            f"points come from {link}, converted on {backup['pairs']} models rated by both.",
+                            f"**Увімкнено запасне джерело:** в Epoch ECI немає моделей після "
+                            f"{backup['since']:%d.%m.%Y}; новіші точки взято з {link} і перераховано за "
+                            f"{backup['pairs']} моделями, оціненими обома.")
+    return "\n\n" + _t(is_en, f"**Backup source:** {link} (not used on the chart now).",
+                        f"**Запасне джерело:** {link} (зараз на графіку не використовується).")
+
+
 def render_how(data: dict, leaders: pd.DataFrame, top: dict | None, is_en: bool, note: str = "") -> None:
     if leaders.empty:
         return
@@ -496,9 +560,12 @@ def render_growth(sb, is_en: bool) -> None:
         caption_slot.caption(_t(is_en, "General trend since 2019: how many times bigger a task the leading model can do than GPT-2. Newest part is an estimate · hover or tap",
                                 "Загальна тенденція з 2019 року: у скільки разів більше завдання під силу моделі-лідеру, ніж GPT-2. Найсвіжіша частина - оцінка · наведіть або торкніться"))
         with chart_slot:
-            trend, unit = trend_series(aut, new_set, data.get("combined"), data["eci"], pd.Timestamp.today())
+            filled, backup = with_backup(data["eci"], data.get("aa"))
+            trend, unit = trend_series(aut, new_set, data.get("combined"), filled, pd.Timestamp.today())
             show_chart(simple_figure(trend, unit, is_en))
-        render_how(data, leaders, top, is_en, trend_note(is_en, estimate_range(trend, data["eci"])))
+        note = trend_note(is_en, estimate_range(trend, data["eci"]))
+        note += aa_note(data.get("aa"), backup, is_en)
+        render_how(data, leaders, top, is_en, note)
         return
     caption_slot.caption(_t(is_en, "Times more than in December 2023 · one scale for all three lines · hover or tap for details",
                             "У скільки разів більше, ніж у грудні 2023 · одна шкала для трьох ліній · наведіть або торкніться"))
