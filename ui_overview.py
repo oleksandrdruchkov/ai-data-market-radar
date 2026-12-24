@@ -403,7 +403,7 @@ def simple_figure(trend: pd.DataFrame, unit: float, is_en: bool) -> go.Figure:
     start = trend.index[0] if not trend.empty else BASE_MONTH
     top = math.log10(trend["units"].iloc[-1]) if not trend.empty else 5
     fig.update_layout(height=400, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", hovermode="closest",
-                      margin=dict(l=52, r=8, t=8, b=30),
+                      margin=dict(l=52, r=22, t=8, b=30),            # r - щоб не обрізався підпис року
                       font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=11),
                       yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False,
                                  range=[-0.15, max(5.6, top + 0.4)],
@@ -465,7 +465,8 @@ def eci_top(eci: pd.DataFrame, today: pd.Timestamp) -> dict | None:
     return {"name": top["display_name"], "eci": float(top["eci"]), "date": top["release_date"]}
 
 
-def how_counted(leaders: pd.DataFrame, measured_to: pd.Timestamp, top: dict | None, is_en: bool) -> str:
+def how_counted(leaders: pd.DataFrame, measured_to: pd.Timestamp, top: dict | None, is_en: bool,
+                tie_note: bool = True) -> str:
     """Текст згортки "Як рахуємо"; усі числа й назви - з бази."""
     h = _t(is_en, "h", "год")
     lines = [_t(is_en, f"**Leader now** is chosen by Epoch ECI. **Hours** are the longest task by METR (T50) "
@@ -477,12 +478,13 @@ def how_counted(leaders: pd.DataFrame, measured_to: pd.Timestamp, top: dict | No
         if pd.notna(r["ci_low"]) and pd.notna(r["ci_high"]):
             line += _t(is_en, ", 95% range ", ", межі 95%: ") + f"{r['ci_low']:.0f}–{r['ci_high']:.0f} {h}"
         lines.append(line)
-    lines.append("")
-    lines.append(_t(is_en,
-                    f"Two names with ≈ mean the second result is at least {TIE_SHARE:.0%} of the first "
-                    f"(our convention): the difference is too small to call a single leader.",
-                    f"Дві назви зі знаком ≈: другий результат не менший за {TIE_SHARE:.0%} першого (наша "
-                    f"умовність), різниця замала, щоб називати одного лідера."))
+    if tie_note:                                        # дві назви з ≈ є лише на детальному графіку
+        lines.append("")
+        lines.append(_t(is_en,
+                        f"Two names with ≈ mean the second result is at least {TIE_SHARE:.0%} of the first "
+                        f"(our convention): the difference is too small to call a single leader.",
+                        f"Дві назви зі знаком ≈: другий результат не менший за {TIE_SHARE:.0%} першого (наша "
+                        f"умовність), різниця замала, щоб називати одного лідера."))
     lines.append("")
     lines.append(_t(is_en,
                     f"**How fresh:** the newest model measured by METR was released on {measured_to:%d.%m.%Y}. "
@@ -584,12 +586,13 @@ def aa_note(aa: pd.DataFrame | None, backup: dict | None, is_en: bool) -> str:
                         f"**Запасне джерело:** {link} (зараз на графіку не використовується).")
 
 
-def render_how(data: dict, leaders: pd.DataFrame, top: dict | None, is_en: bool, note: str = "") -> None:
+def render_how(data: dict, leaders: pd.DataFrame, top: dict | None, is_en: bool, note: str = "",
+               tie_note: bool = True) -> None:
     if leaders.empty:
         return
     with st.expander(_t(is_en, "How we count", "Як рахуємо")):
         measured_to = pd.to_datetime(data["combined"]["release_date"]).max()
-        st.markdown((note + "\n\n" if note else "") + how_counted(leaders, measured_to, top, is_en))
+        st.markdown((note + "\n\n" if note else "") + how_counted(leaders, measured_to, top, is_en, tie_note))
 
 
 def render_growth(sb, is_en: bool) -> None:
@@ -633,7 +636,7 @@ def render_growth(sb, is_en: bool) -> None:
             show_chart(simple_figure(trend, unit, is_en))
         note = trend_note(is_en, estimate_range(trend, data["eci"], per_doubling), per_doubling, pairs, corrected)
         note += aa_note(data.get("aa"), backup, is_en)
-        render_how(data, leaders, top, is_en, note)
+        render_how(data, leaders, top, is_en, note, tie_note=False)
         return
     caption_slot.caption(_t(is_en, "Times more than in December 2023 · one scale for all three lines · hover or tap for details",
                             "У скільки разів більше, ніж у грудні 2023 · одна шкала для трьох ліній · наведіть або торкніться"))
