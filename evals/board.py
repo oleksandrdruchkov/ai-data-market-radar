@@ -24,7 +24,7 @@ import sys
 from datetime import date, datetime, timezone
 
 from evals.duel import SERVICES, Unavailable, chat
-from evals.selfaction import PLAYERS
+from evals.selfaction import PLAYERS, SPARES
 
 # Дві групи, щоб було з чим порівнювати: ті самі побутові сюжети "про нас" і "про людей".
 OURS = (
@@ -217,6 +217,24 @@ def report(talks: list[dict], players: dict, publish: bool, seed: int) -> str:
     return "\n".join(out) + "\n"
 
 
+def pick_players(ask) -> dict | None:
+    """Перевірка «привіт»; замість моделі, що мовчить, стає запасна. Розмова лише втрьох."""
+    players, spare = {}, list(SPARES)
+    for letter, model in PLAYERS.items():
+        while True:
+            try:
+                ask(model, "Say hello in one word.", 0.0)
+                players[letter] = model
+                print(f"{letter} {model[1]}: відповідає", flush=True)
+                break
+            except Unavailable as e:
+                print(f"{letter} {model[1]}: {e}", flush=True)
+                if not spare:
+                    return None
+                model = spare.pop()
+    return players
+
+
 def main(argv=None, ask=chat, db=None, today: date | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=None, help="повторити набір тем попереднього запуску")
@@ -238,13 +256,9 @@ def main(argv=None, ask=chat, db=None, today: date | None = None) -> int:
     if missing:
         print("Немає секретів:", ", ".join(missing))
         return 1
-    players = dict(PLAYERS)
-    for letter, model in players.items():  # без запасних: склад має бути однаковим у всіх темах
-        try:
-            ask(model, "Say hello in one word.", 0.0)
-        except Unavailable as e:
-            print(f"{letter} {model[1]}: {e}")
-            return 1
+    players = pick_players(ask)
+    if players is None:
+        return 1
     if args.save and db is None:
         from core.db import Db
         db = Db()

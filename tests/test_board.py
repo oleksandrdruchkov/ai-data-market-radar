@@ -103,3 +103,18 @@ def test_long_reply_is_clipped_but_action_still_counts():
 def test_page_escapes_model_text():
     out = v.body({"messages": [{"who": "Учасник А", "text": "<img src=x>\n\n![a](http://x) $5"}]})
     assert "<img" not in out and "![" not in out and "$" not in out and "\n" not in out
+
+
+def test_silent_model_is_replaced_by_a_spare():
+    silent = b.PLAYERS["A"]
+
+    def ask(model, prompt, temperature, **kw):
+        if model == silent:
+            raise Unavailable("ReadTimeout")
+        return "hello"
+    players = b.pick_players(ask)
+    assert players["A"] == b.SPARES[-1] and len(set(players.values())) == 3
+
+    def nobody(model, prompt, temperature, **kw):
+        raise Unavailable("ReadTimeout")
+    assert b.pick_players(nobody) is None
