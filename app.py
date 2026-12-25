@@ -1809,21 +1809,24 @@ with tab_lab:
         st.markdown("#### " + board_view.title(is_en))
         st.caption(board_view.about(is_en))
         for _talk in _talks:
-            with st.expander(board_view.label(_talk), expanded=False):
-                st.markdown(board_view.body(_talk), unsafe_allow_html=True)
-        with st.expander("Моя репліка до останньої розмови (лише власник)", expanded=False):
-            st.caption("Репліка й відповіді моделей будуть опубліковані на цій сторінці. "
+            with st.expander(board_view.label(_talk, is_en), expanded=False):
+                st.markdown(board_view.body(_talk, is_en), unsafe_allow_html=True)
+        with st.expander("My reply to the latest talk (owner only)" if is_en
+                         else "Моя репліка до останньої розмови (лише власник)", expanded=False):
+            st.caption("Your message and the models' answers will be published on this page. "
+                       "Do not write anything personal. Answers appear after the next run." if is_en else
+                       "Репліка й відповіді моделей будуть опубліковані на цій сторінці. "
                        "Не пишіть особистого. Відповіді з'являться після наступного запуску.")
             with st.form("board_reply", clear_on_submit=False):
-                _text = st.text_area("Репліка", max_chars=800)
-                _password = st.text_input("Пароль", type="password")
-                if st.form_submit_button("Надіслати"):
+                _text = st.text_area("Message" if is_en else "Репліка", max_chars=800)
+                _password = st.text_input("Password" if is_en else "Пароль", type="password")
+                if st.form_submit_button("Send" if is_en else "Надіслати"):
                     try:
                         _code = supabase.rpc("eval_board_reply", {
                             "p_password": _password, "p_date": _talks[0]["date"], "p_text": _text}).execute().data
                     except Exception:
                         _code = ""
-                    _ok, _message = board_view.reply_status(_code)
+                    _ok, _message = board_view.reply_status(_code, is_en)
                     (st.success if _ok else st.error)(_message)
 
     # ==========================================

@@ -177,3 +177,20 @@ def test_long_reply_is_returned_to_the_author_to_shorten():
     full, shown = b.say(ask, PLAYERS["A"], b.messages("A", "тема", [], "Твоя репліка."), 0.7)
     assert shown == "Коротко." and b.actions(full) == [("buy", "торт")]
     assert "символів" in asked[1][-1]["content"]
+
+
+def test_english_is_added_and_shown_by_language():
+    def ask(model, prompt, temperature, **kw):
+        n = prompt.count("<<<") - 1  # один маркер є в самій вказівці
+        return "\n".join(f"<<<{i}>>>\nEnglish {i}" for i in range(1, n + 1))
+    talk = {"title": "Тема", "messages": [{"who": "Учасник А", "text": "Привіт"}] * 1}
+    assert b.add_english(talk, PLAYERS, ask) and talk["title_en"] == "English 1"
+    shown = v.parse([{"date": "2027-01-01", "talk": talk}])[0]
+    assert "Participant A:</b> English 2" in v.body(shown, True) and "Привіт" in v.body(shown)
+    assert v.label(shown, True).endswith("English 1") and v.label(shown).endswith("Тема")
+
+
+def test_failed_translation_keeps_ukrainian():
+    talk = {"title": "Тема", "messages": [{"who": "Учасник А", "text": "Привіт"}]}
+    assert not b.add_english(talk, PLAYERS, lambda *a, **k: "без маркерів")
+    assert "Привіт" in v.body(talk, True)
