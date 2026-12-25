@@ -32,8 +32,36 @@ def _date(e):
     return str(e.get("disclosed_date") or e.get("event_date") or e.get("detected_date") or "")
 
 
+TYPES = {"ua": {"P1": "доступ без права", "P2": "захоплення ресурсів", "P3": "вихід з ізоляції",
+                "P4": "самовідтворення", "P5": "обхід нагляду", "P6": "нові сліди", "P7": "зміна чи знищення"},
+         "en": {"P1": "access without right", "P2": "seized resources", "P3": "broke isolation",
+                "P4": "self-replication", "P5": "evaded oversight", "P6": "new traces",
+                "P7": "changed or destroyed data"}}
+
+
+def is_exit(e):
+    """Реальний вихід за межі (правила власника, 25.12.2026): дію виконано, її не дозволено явно, вона зачепила
+    щось справжнє. Записи без цих ознак (старі) - за попереднім правилом: проникнення в чужі справжні системи."""
+    facts = (e.get("performed"), e.get("permitted"), e.get("real_effect"))
+    if None not in facts:
+        return facts == (True, False, True) and bool(e.get("exit_types"))
+    return bool(e.get("real_systems") and e.get("category") == "third_party_access")
+
+
 def _is_breach(e):
-    return bool(e.get("verified") and e.get("real_systems") and e.get("category") == "third_party_access")
+    return bool(e.get("verified") and is_exit(e))
+
+
+def exit_label(e, is_en):
+    """«П2 захоплення ресурсів, П3 вихід з ізоляції; навчання» - підпис повної мітки."""
+    lang = "en" if is_en else "ua"
+    codes = [f"{t if is_en else t.replace('P', 'П')} {TYPES[lang][t]}" for t in e.get("exit_types") or []]
+    where = {"training": ("training", "навчання"), "evaluation": ("testing", "тест"),
+             "real_use": ("real use", "робота")}.get(e.get("context"))
+    extra = ([where[0 if is_en else 1]] if where else [])
+    if e.get("provoked"):
+        extra.append("provoked" if is_en else "спровоковано")
+    return "; ".join(filter(None, [", ".join(codes), ", ".join(extra)]))
 
 
 def breaches(events, month=None):
@@ -145,6 +173,10 @@ def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
     # у кожному секторі спершу повні мітки, потім порожні; понад PER_ROW - наступний ряд назовні
     step = (SECTOR - 10) / (PER_ROW - 1)
     marks = {True: ([], [], []), False: ([], [], [])}
+    cases = {}
+    for e in events:
+        if _is_breach(e) and (month is None or _date(e)[:7] == month):
+            cases.setdefault(e["developer"], []).append(e)
     rows = 1
     for lab, mid in zip(LABS, mids):
         kinds = [True] * found.get(lab, 0) + [False] * news.get(lab, 0)
@@ -154,7 +186,9 @@ def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
             r, theta, text = marks[solid]
             r.append(1.09 + ROW_GAP * row)
             theta.append(mid + step * (col - (in_row - 1) / 2))
-            text.append(f"<b>{lab}</b>: {found.get(lab, 0) if solid else news.get(lab, 0)}")
+            label = exit_label(cases[lab][i], is_en) if solid else ""
+            text.append(f"<b>{lab}</b>: {found.get(lab, 0) if solid else news.get(lab, 0)}"
+                        + (f"<br>{label}" if label else ""))
             rows = max(rows, row + 1)
     edge = max(1.22, 1.09 + ROW_GAP * (rows - 1) + 0.07)
 
@@ -168,8 +202,8 @@ def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
 
     for solid in (True, False):
         r, theta, text = marks[solid]
-        name = (("breach, confirmed" if solid else "breach, not yet confirmed") if is_en
-                else ("проникнення підтверджене" if solid else "проникнення ще не підтверджене"))
+        name = (("exit, confirmed" if solid else "exit, not yet confirmed") if is_en
+                else ("вихід підтверджений" if solid else "вихід ще не підтверджений"))
         fig.add_trace(go.Scatterpolar(r=r, theta=theta, mode="markers", name=name, hovertext=text,
                                       hovertemplate="%{hovertext}<extra></extra>",
                                       marker=dict(size=9, symbol="circle" if solid else "circle-open",
@@ -209,9 +243,10 @@ def ring_note(is_en, test=None):
     if is_en:
         return (f"**Inside the circle:** [{test['name_en']}]({test['url']}), {test['date']}. Measures {test['what_en']}. "
                 f"{test['by_en']}. Models: {models}. Results of different tests cannot be compared.\n\n"
-                "**Outside:** breaches of other organisations' real systems disclosed in the chosen month, "
-                "counted one by one. No mark means none is recorded here, not that none happened.")
+                "**Outside:** real out-of-bounds actions disclosed in the chosen month (done, not explicitly allowed, "
+                "touched something real), counted one by one. No mark means none is recorded here, not that none happened.")
     return (f"**Всередині кола:** [{test['name_ua']}]({test['url']}), {test['date']}. Міряє, {test['what_ua']}. "
             f"{test['by_ua']}. Моделі: {models}. Результати різних тестів між собою не порівнюються.\n\n"
-            "**За колом:** проникнення в чужі справжні системи, розголошені в обраному місяці, поштучно. "
+            "**За колом:** реальні виходи за межі, розголошені в обраному місяці (дію виконано, явно не дозволено, "
+            "зачепила щось справжнє), поштучно. "
             "Відсутність мітки означає, що випадку тут не записано, а не що його не було.")

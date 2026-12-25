@@ -106,7 +106,8 @@ def db():
               "sql/008_cards_reprocess.sql",
               "sql/009_cards_queue_and_keys.sql", "sql/033_oversight_and_events.sql",
               "sql/034_boundary_events_auto.sql", "sql/034_boundary_events_auto.sql",
-              "sql/049_anomaly_categories.sql", "sql/049_anomaly_categories.sql"]:
+              "sql/049_anomaly_categories.sql", "sql/049_anomaly_categories.sql",
+              "sql/053_exit_rules.sql", "sql/053_exit_rules.sql"]:
         subprocess.run(["psql", *dbargs, "-v", "ON_ERROR_STOP=1", "-q", "-f", str(ROOT / f)],
                        check=True, capture_output=True)
     return PgDb(dbargs)
@@ -198,3 +199,9 @@ def test_moved_quote_mark_does_not_reject_quote_but_changed_word_does():
                     "per the blog.”", text)
     assert not be.found("On their own initiative, the agents trained a model and called it their son, per the blog.",
                         text)
+
+
+def test_exit_fields_need_both_models():
+    full = dict(performed=True, permitted=False, real_effect=True, exit_types=["P1", "P6"])
+    _, clean, _ = be.check_event(event(**full), NORM, [event(**{**full, "exit_types": ["P1"], "real_effect": None})])
+    assert clean["performed"] is True and clean["real_effect"] is None and clean["exit_types"] == ["P1"]

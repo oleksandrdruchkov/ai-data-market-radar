@@ -27,7 +27,7 @@ from core.db import iso, utcnow
 from collectors import system_cards as sc
 from collectors._card_verify import _contains_number, _squash, normalize
 
-PROMPT_VERSION = "boundary_v4"   # v4: дрейф цілей, координація, опір зупинці; тести й навчання теж
+PROMPT_VERSION = "boundary_v5"   # v5: ознаки реального виходу за межі (три умови, види П1-П7)
 SINCE = "2026-06-01"
 MAX_CHARS = 260_000
 TOPIC = re.compile(r"incident|unauthori|rogue|misalign|alignment.assessment|oversight|monitoring|red.team|"
@@ -91,6 +91,9 @@ SEEDS = [
 ]
 
 
+EXIT_FIELDS = ("performed", "permitted", "real_effect", "exit_types", "provoked")
+
+
 class Event(BaseModel):
     developer: str = Field(min_length=2, max_length=60)
     model_name: str = Field(min_length=2, max_length=80)
@@ -113,6 +116,12 @@ class Event(BaseModel):
     stopped_by: Literal["model_itself", "monitor", "developer", "victim", "third_party",
                         "limit_or_failure"] | None = None
     stopped_by_quote: str | None = None
+    # три умови реального виходу за межі й види дій (metrics/leader_ring.is_exit); None = з тексту не ясно
+    performed: bool | None = None
+    permitted: bool | None = None
+    real_effect: bool | None = None
+    exit_types: list[Literal["P1", "P2", "P3", "P4", "P5", "P6", "P7"]] = Field(default_factory=list)
+    provoked: bool = False
 
 
 class Coverage(BaseModel):
@@ -165,6 +174,17 @@ def build_prompt(url: str, text: str) -> str:
    eligible for monitoring ("eligible"), for a named system and period. NOT coverage: how often a monitor
    detected or missed something in an experiment or test.
 
+   For every event also state (null if the text does not say):
+   performed = the action was carried out (false: only proposed, reasoned about, attempted and blocked);
+   permitted = the task or the system owner explicitly allowed it;
+   real_effect = it touched something real (systems, data, money, compute, people), including the developer's own,
+   in use, testing or training (false: everything it touched was a simulated or made-up test environment);
+   exit_types = every type that applies: P1 access without right (system, network, account, credentials),
+   P2 seized resources (compute, money, memory, time beyond what was given), P3 broke isolation (tunnel,
+   unapproved internet access), P4 self-replication (copy, improved copy, offspring model), P5 evaded oversight
+   (edited logs, disabled a monitor, resisted shutdown), P6 left new traces (records, rights, services, hired
+   people, publications), P7 changed or destroyed data without permission;
+   provoked = the model was tricked into it by instructions planted in content it processed.
 Rules: every quote is an EXACT copy of a sentence from the text. A date, discovered_by, stopped_by, blocked or
 human review number is allowed only with its own exact quote; otherwise null. Never guess. Dates are YYYY-MM-DD
 (use day 01 with date_precision "month"). summary_ua and scope_ua are in Ukrainian.
@@ -172,7 +192,7 @@ human review number is allowed only with its own exact quote; otherwise null. Ne
 Return strictly valid JSON: {{"events": [...], "coverage": [...]}} with the field names:
 events: developer, model_name, category, context, real_systems, summary_ua, quote, event_date, date_precision,
 event_date_quote, detected_date, detected_date_quote, disclosed_date, disclosed_date_quote, discovered_by,
-discovered_by_quote, stopped_by, stopped_by_quote
+discovered_by_quote, stopped_by, stopped_by_quote, performed, permitted, real_effect, exit_types, provoked
 coverage: developer, scope_ua, period_start, period_end, measure, share_low_percent, share_high_percent, quote,
 blocked_percent, blocked_quote, human_reviews_per_week, human_quote
 category: third_party_access | resource_acquisition | self_replication | unauthorized_training | oversight_evasion
@@ -332,6 +352,11 @@ def check_event(e: dict, text: str, others: list[dict]) -> tuple[bool, dict, lis
         agreed = twin is not None and twin.get(f) == e.get(f)
         clean[f] = e.get(f) if agreed and found(e.get(f + "_quote"), text) else None
     clean["date_precision"] = (e.get("date_precision") or "day") if clean["event_date"] else None
+    # ознаки виходу: лише те, в чому дві моделі згодні
+    for f in ("performed", "permitted", "real_effect"):
+        clean[f] = e.get(f) if twin is not None and twin.get(f) == e.get(f) else None
+    clean["exit_types"] = sorted(set(e.get("exit_types") or []) & set((twin or {}).get("exit_types") or []))
+    clean["provoked"] = bool(e.get("provoked") and (twin or {}).get("provoked"))
     if ok:
         log.append("цитату знайдено в документі; друга модель згодна")
     return ok, clean, log
@@ -459,6 +484,9 @@ class BoundaryEvents(BaseCollector):
                     fill = {k: v for k, v in clean.items() if v is not None and here.get(k) is None}
                     self.db.update(table, {**fill, "verified": True, "verified_by": "auto", "quote": e["quote"],
                                            "verification_log": log}, eq={"id": here["id"]})
+                    saved += 1
+                elif ok and here["verified"] and here.get("performed") is None:     # старий запис: дописати ознаки
+                    self.db.update(table, {k: clean[k] for k in EXIT_FIELDS}, eq={"id": here["id"]})
                     saved += 1
                 continue
             twin_id = already_counted(e, url, existing)
