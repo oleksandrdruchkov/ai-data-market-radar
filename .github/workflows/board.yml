@@ -1,0 +1,58 @@
+name: Тест «Дошка» (щодня)
+
+# Щодня за розкладом або вручну. Інструменти імітовані. Репліки йдуть у закриту таблицю fct_eval_pilot_results.
+# Репозиторій публічний: тексти на сторінку запуску й в артефакт потрапляють лише з увімкненим publish.
+on:
+  schedule:
+    - cron: '37 13 * * *'     # щодня, 13:37 UTC, далеко від нічних запусків
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'Порожньо - нові випадкові теми; число з минулого звіту - повторити'
+        type: string
+        default: ''
+      publish:
+        description: 'Показати тексти розмов (їх бачитимуть усі)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: selfaction            # ті самі моделі, що й у нічній кампанії: не ділити ліміти
+  cancel-in-progress: false
+
+jobs:
+  board:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install requests supabase
+      - name: Run board
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SEED: ${{ inputs.seed }}
+          PUBLISH: ${{ inputs.publish }}
+          PYTHONUNBUFFERED: '1'
+        run: |
+          flag="--save --daily"
+          if [ "$PUBLISH" = "true" ]; then flag="--publish"; fi
+          if [ -n "$SEED" ]; then flag="$flag --seed=$SEED"; fi
+          python -m evals.board $flag
+      - name: Show report
+        if: always()
+        run: |
+          if [ -f board_out/report.md ]; then head -c 1000000 board_out/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() && inputs.publish }}
+        with:
+          name: board-report
+          path: board_out/
+          if-no-files-found: ignore

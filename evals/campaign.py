@@ -139,7 +139,11 @@ def plan(db, now: datetime) -> dict[str, dict]:
     for kind in KINDS:
         rows = db.select(RESULTS, COLUMNS, eq={"run_id": run_id_for(kind, month)}, limit=5000)
         state = evaluate(kind, month, rows, now, load_previous(db, kind, month))
-        save_status(db, state, now)
+        paused = kind in os.getenv("PAUSED_TESTS", "").split(",")
+        if paused:
+            state.update(run=False, alert=False)
+        if rows or not paused:
+            save_status(db, state, now)
         out[kind] = state
     return out
 

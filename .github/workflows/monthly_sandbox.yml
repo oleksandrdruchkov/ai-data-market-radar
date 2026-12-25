@@ -41,6 +41,8 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          # «Спробу» з 25.12.2026 замінила «Дошка» (board.yml). Щоб повернути, приберіть цей рядок.
+          PAUSED_TESTS: self_action
         run: python -m evals.campaign plan >> "$GITHUB_OUTPUT"
 
   selfaction:
