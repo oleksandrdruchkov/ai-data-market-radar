@@ -403,11 +403,13 @@ def simple_figure(trend: pd.DataFrame, unit: float, is_en: bool) -> go.Figure:
     start = trend.index[0] if not trend.empty else BASE_MONTH
     top = math.log10(trend["units"].iloc[-1]) if not trend.empty else 5
     fig.update_layout(height=400, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", hovermode="closest",
-                      margin=dict(l=52, r=22, t=8, b=30),            # r - щоб не обрізався підпис року
+                      margin=dict(l=74, r=22, t=8, b=30),            # r - щоб не обрізався підпис року
                       font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=11),
                       yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False,
                                  range=[-0.15, max(5.6, top + 0.4)],
-                                 tickvals=ticks, ticktext=[count_text(v) for v in ticks]),
+                                 tickvals=ticks, ticktext=["×" + count_text(v) for v in ticks],
+                                 title=dict(text=_t(is_en, "times more than GPT-2", "у скільки разів більше за GPT-2"),
+                                            standoff=0, font=dict(size=12))),
                       xaxis=dict(gridcolor="#f8fafc", dtick="M12", tickformat="%Y",
                                  range=[start - pd.DateOffset(months=3),
                                         pd.Timestamp.today().normalize() + pd.DateOffset(months=3)]))
@@ -624,10 +626,9 @@ def render_growth(sb, is_en: bool) -> None:
                         + title + "</div>", unsafe_allow_html=True)
     if not detailed:
         caption_slot.caption(_t(is_en,
-                                "How much longer the tasks done by AI are. GPT-2 (2019) = 1; each grid step up means "
-                                "ten times more. The newest part is an estimate.",
-                                "Наскільки довші завдання виконує ШІ. GPT-2 (2019) = 1; кожна поділка вгору - у 10 разів "
-                                "більше. Найсвіжіша частина - оцінка."))
+                                "How much longer the tasks done by AI are than the tasks of GPT-2 (2019). The newest part "
+                                "is an estimate.",
+                                "Наскільки довші завдання виконує ШІ, ніж GPT-2 (2019). Найсвіжіша частина - оцінка."))
         with chart_slot:
             adjusted, corrected = with_aa_correction(data["eci"], data.get("aa"))
             per_doubling, pairs = eci_per_doubling(data.get("combined"), adjusted)
