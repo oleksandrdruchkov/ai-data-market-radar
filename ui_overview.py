@@ -618,15 +618,16 @@ def render_growth(sb, is_en: bool) -> None:
                             "Більше"), value=False, key="growth_detailed")
     title = (_t(is_en, "How fast it grows: autonomy, AI specialists and money",
                 "Як швидко зростає: автономність, фахівці ШІ і гроші") if detailed else
-             _t(is_en, "How much AI has grown since 2019", "Наскільки виріс ШІ з 2019 року"))
+             _t(is_en, "How modern AI abilities grew compared with GPT-2",
+                "Зростання можливостей сучасного ШІ порівняно з GPT-2"))
     title_slot.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin:6px 0 2px;'>"
                         + title + "</div>", unsafe_allow_html=True)
     if not detailed:
         caption_slot.caption(_t(is_en,
-                                "How many times longer (in human time) are the tasks the strongest model can do, compared "
-                                "with GPT-2 (2019). Each grid step up means ten times more. The newest part is an estimate.",
-                                "У скільки разів довші завдання (за часом людини) виконує найсильніша модель, ніж GPT-2 "
-                                "(2019). Кожна поділка вгору означає ще в 10 разів більше. Найсвіжіша частина - оцінка."))
+                                "How much longer the tasks done by AI are. GPT-2 (2019) = 1; each grid step up means "
+                                "ten times more. The newest part is an estimate.",
+                                "Наскільки довші завдання виконує ШІ. GPT-2 (2019) = 1; кожна поділка вгору - у 10 разів "
+                                "більше. Найсвіжіша частина - оцінка."))
         with chart_slot:
             adjusted, corrected = with_aa_correction(data["eci"], data.get("aa"))
             per_doubling, pairs = eci_per_doubling(data.get("combined"), adjusted)
