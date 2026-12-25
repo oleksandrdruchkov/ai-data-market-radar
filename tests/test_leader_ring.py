@@ -114,3 +114,13 @@ def test_every_mark_has_a_source_link():
     assert any("● **Anthropic**, M ([джерело](https://a))" in x for x in lines)
     assert any("○ **xAI**" in x and "[TechCrunch](https://t)" in x for x in lines)
     assert any("○ **OpenAI**" in x and "openai.com" in x for x in lines)        # відомий, ще не підтверджений
+
+
+def test_mark_opens_its_source():
+    from metrics.leader_ring import ring_html
+    events = [ev("Anthropic", disclosed_date="2026-09-09", model_name="M", source_url="https://a")]
+    fig = ring_figure(events, False, month="2026-09")
+    assert list(fig.data[3].customdata) == ["https://a"]
+    assert len(fig.data[4].customdata) == 3 and "aljazeera" in fig.data[4].customdata[0]
+    assert "Anthropic" not in fig.data[3].hovertext[0]
+    assert "window.open" in ring_html(fig)

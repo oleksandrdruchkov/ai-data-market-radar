@@ -2,6 +2,7 @@ import os
 import re
 import json
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import numpy as np
 import plotly.express as px
@@ -552,7 +553,7 @@ tab_over, tab_pace, tab_act, tab_people, tab_future, tab_money, tab_aut, tab_lab
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
-from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, how_note, work_value, mark_links
+from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, how_note, work_value, mark_links, ring_html
 from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines, report_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
@@ -1384,10 +1385,10 @@ with tab_act:
             df_lead_models = df_lead_models[df_lead_models["period"].astype(str).str.startswith(month)]
 
         with chart_box:
-            show_chart(ring_figure(events, is_en, reports, test, month))
+            components.html(ring_html(ring_figure(events, is_en, reports, test, month)), height=490)
             links = mark_links(events, reports, month, is_en)
             if links:
-                st.markdown("\n".join(links))
+                st.markdown("  \n".join(links))
 
         with ring_box:                       # цифра реальної роботи - лише в методології (є не для всіх лабораторій)
             blocked = blocked_review(coverage, is_en) if month == latest_period else None

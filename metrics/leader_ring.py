@@ -88,6 +88,52 @@ def unconfirmed(reports, events=(), month=None):
     return {dev: n for dev, n in counts.items() if n > 0}
 
 
+def _pending_links(reports, lab, month):
+    """Джерела непідтверджених випадків лабораторії: {адреса: видання або None}."""
+    links = {x["url"]: x.get("outlet") for r in reports
+             if r.get("developer") == lab and r.get("status") == "unconfirmed"
+             and r.get("category") == "third_party_access"
+             and (month is None or str(r.get("first_reported") or "")[:7] == month)
+             for x in r.get("links") or []}
+    if lab in PENDING and (month is None or PENDING[lab][1][:7] == month):
+        links.setdefault(PENDING[lab][2], None)
+    return links
+
+
+CLICK_JS = """
+var gd = document.getElementById('{plot_id}');
+// plotly_click не спрацьовує при вимкненому масштабуванні й на дотик, тому самі шукаємо мітку біля кліку
+function openAt(x, y) {
+    var urls = [];
+    gd.data.forEach(function (t) { if (t.mode === 'markers') urls = urls.concat(Array.from(t.customdata || [])); });
+    var best = null, near = 14;                       // 14 px - щоб влучити пальцем
+    gd.querySelectorAll('.scatterlayer path.point').forEach(function (node, i) {
+        var r = node.getBoundingClientRect();
+        var d = Math.hypot(x - r.x - r.width / 2, y - r.y - r.height / 2);
+        if (d <= near) { near = d; best = urls[i]; }
+    });
+    if (typeof best === 'string' && /^https?:/.test(best)) window.open(best, '_blank', 'noopener');
+}
+var start = null, touched = 0;                        // на дотик plotly гасить подію click
+gd.addEventListener('touchstart', function (ev) { start = ev.changedTouches[0]; }, true);
+gd.addEventListener('touchend', function (ev) {
+    var end = ev.changedTouches[0];
+    touched = Date.now();
+    if (start && Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) < 10) openAt(end.clientX, end.clientY);
+}, true);
+gd.addEventListener('click', function (ev) {
+    if (Date.now() - touched > 800) openAt(ev.clientX, ev.clientY);
+}, true);
+"""
+
+
+def ring_html(fig):
+    """Коло як HTML: натискання на мітку відкриває джерело в новій вкладці (st.plotly_chart цього не вміє)."""
+    fig.update_layout(dragmode=False)                  # на телефоні провід пальцем не масштабує
+    return fig.to_html(include_plotlyjs="cdn", full_html=False, post_script=CLICK_JS,
+                       config={"displayModeBar": False, "scrollZoom": False, "responsive": True})
+
+
 def mark_links(events, reports, month, is_en):
     """Під колом: кожна мітка обраного місяця з посиланням на джерело (● підтверджена, ○ ще ні)."""
     out = []
@@ -95,18 +141,13 @@ def mark_links(events, reports, month, is_en):
         for e in events:
             if e.get("developer") == lab and _is_breach(e) and _date(e)[:7] == month:
                 label = exit_label(e, is_en)
-                out.append(f"- ● **{lab}**, {e.get('model_name') or ''}" + (f": {label}" if label else "")
+                out.append(f"● **{lab}**, {e.get('model_name') or ''}" + (f": {label}" if label else "")
                            + f" ([{'source' if is_en else 'джерело'}]({e.get('source_url')}))")
         if lab not in unconfirmed(reports, events, month):
             continue
-        links = {x["url"]: x.get("outlet") for r in reports
-                 if r.get("developer") == lab and r.get("status") == "unconfirmed"
-                 and r.get("category") == "third_party_access" and str(r.get("first_reported") or "")[:7] == month
-                 for x in r.get("links") or []}
-        if lab in PENDING and PENDING[lab][1][:7] == month:
-            links.setdefault(PENDING[lab][2], None)
+        links = _pending_links(reports, lab, month)
         shown = ", ".join(f"[{name or ('source' if is_en else 'джерело')}]({url})" for url, name in links.items())
-        out.append(f"- ○ **{lab}**, {'not yet confirmed' if is_en else 'ще не підтверджено'}: {shown}")
+        out.append(f"○ **{lab}**, {'not yet confirmed' if is_en else 'ще не підтверджено'}: {shown}")
     return out
 
 
@@ -194,7 +235,7 @@ def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
 
     # у кожному секторі спершу повні мітки, потім порожні; понад PER_ROW - наступний ряд назовні
     step = (SECTOR - 10) / (PER_ROW - 1)
-    marks = {True: ([], [], []), False: ([], [], [])}
+    marks = {True: ([], [], [], []), False: ([], [], [], [])}
     cases = {}
     for e in events:
         if _is_breach(e) and (month is None or _date(e)[:7] == month):
@@ -205,12 +246,18 @@ def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
         for i, solid in enumerate(kinds):
             row, col = divmod(i, PER_ROW)
             in_row = min(PER_ROW, len(kinds) - row * PER_ROW)
-            r, theta, text = marks[solid]
+            r, theta, text, urls = marks[solid]
             r.append(1.09 + ROW_GAP * row)
             theta.append(mid + step * (col - (in_row - 1) / 2))
             label = exit_label(cases[lab][i], is_en) if solid else ""
-            text.append(f"<b>{lab}</b>: {found.get(lab, 0) if solid else news.get(lab, 0)}"
-                        + (f"<br>{label}" if label else ""))
+            if solid:
+                url = cases[lab][i].get("source_url")
+            else:                                   # мітки однієї лабораторії - по черзі на її джерела
+                pending = list(_pending_links(reports, lab, month))
+                url = pending[min(i - found.get(lab, 0), len(pending) - 1)] if pending else None
+            urls.append(url)
+            hint = ("click: open the source" if is_en else "натисніть: відкрити джерело") if url else ""
+            text.append("<br>".join(filter(None, [hint, label])) or lab)
             rows = max(rows, row + 1)
     edge = max(1.22, 1.09 + ROW_GAP * (rows - 1) + 0.07)
 
@@ -223,10 +270,11 @@ def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
                                   hoverinfo="skip", showlegend=False))
 
     for solid in (True, False):
-        r, theta, text = marks[solid]
+        r, theta, text, urls = marks[solid]
         name = (("exit, confirmed" if solid else "exit, not yet confirmed") if is_en
                 else ("вихід підтверджений" if solid else "вихід ще не підтверджений"))
         fig.add_trace(go.Scatterpolar(r=r, theta=theta, mode="markers", name=name, hovertext=text,
+                                      customdata=urls,
                                       hovertemplate="%{hovertext}<extra></extra>",
                                       marker=dict(size=9, symbol="circle" if solid else "circle-open",
                                                   color=RED, line=dict(color=RED, width=2))))
