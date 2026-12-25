@@ -113,3 +113,12 @@ def test_mark_opens_its_source():
     assert len(fig.data[4].customdata) == 3 and "aljazeera" in fig.data[4].customdata[0]
     assert "Anthropic" not in fig.data[3].hovertext[0]
     assert "window.open" in ring_html(fig)
+
+
+def test_result_is_not_shown_before_the_test_existed():
+    test = next(t for t in TESTS if t["id"] == "rudderbench")
+    early = ring_figure([], False, test=test, month="2026-07")
+    assert "тесту ще не було" in str(early.layout.polar.angularaxis.ticktext)
+    assert not any(early.data[1].r) and "%" not in str(early.layout.polar.angularaxis.ticktext)
+    assert "47" in str(ring_figure([], False, test=test, month="2026-12").layout.polar.angularaxis.ticktext)
+    assert "ще не було" in ring_note(False, test, "2026-07") and "ще не було" not in ring_note(False, test, "2026-12")
