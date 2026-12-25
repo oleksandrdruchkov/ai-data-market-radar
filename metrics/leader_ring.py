@@ -5,6 +5,7 @@
 і лишається в списку. Відсоток записується лише з першоджерела.
 """
 import json
+import html
 import math
 from pathlib import Path
 
@@ -127,11 +128,32 @@ gd.addEventListener('click', function (ev) {
 """
 
 
+def legend_html(fig):
+    """Легенда звичайним HTML: намальоване в прихованій частині сторінки plotly не може виміряти
+    й обрізає підписи власної легенди."""
+    items = []
+    for t in fig.data:
+        if not t.name or t.showlegend is False or not len(t.r or ()):
+            continue
+        if t.type == "barpolar":
+            sign = f"background:{t.marker.color}"
+        else:
+            fill = "transparent" if "open" in str(t.marker.symbol) else t.marker.color
+            sign = f"background:{fill};border:2px solid {t.marker.color};border-radius:50%;box-sizing:border-box"
+        items.append(f'<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap">'
+                     f'<i style="width:11px;height:11px;{sign}"></i>{html.escape(t.name)}</span>')
+    return ('<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;background:#ffffff;'
+            'color:#0f172a;font:11px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:0 8px 6px">'
+            + "".join(items) + "</div>")
+
+
 def ring_html(fig):
     """Коло як HTML: натискання на мітку відкриває джерело в новій вкладці (st.plotly_chart цього не вміє)."""
     fig.update_layout(dragmode=False)                  # на телефоні провід пальцем не масштабує
+    legend = legend_html(fig)
+    fig.update_layout(showlegend=False, height=450, margin=dict(b=50))
     return fig.to_html(include_plotlyjs="cdn", full_html=False, post_script=CLICK_JS,
-                       config={"displayModeBar": False, "scrollZoom": False, "responsive": True})
+                       config={"displayModeBar": False, "scrollZoom": False, "responsive": True}) + legend
 
 
 def months(events, reports, today, start=None):

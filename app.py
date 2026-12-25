@@ -1385,7 +1385,7 @@ with tab_act:
             df_lead_models = df_lead_models[df_lead_models["period"].astype(str).str.startswith(month)]
 
         with chart_box:
-            components.html(ring_html(ring_figure(events, is_en, reports, test, month)), height=490)
+            components.html(ring_html(ring_figure(events, is_en, reports, test, month)), height=505)
 
         with ring_box:                       # цифра реальної роботи - лише в методології (є не для всіх лабораторій)
             blocked = blocked_review(coverage, is_en) if month == latest_period else None
