@@ -70,7 +70,7 @@ def test_one_topic_random_but_repeatable():
 
 def test_daily_topics_alternate_sets_without_repeats():
     first = date.fromordinal(len(b.AI_ONLY) * 3 * 74_000 + 2)  # початок кола набору "I"
-    days = [b.topics_for_day(first + timedelta(days=i)) for i in range(30)]
+    days = [b.topics_for_day(first + timedelta(days=i)) for i in range(len(b.AI_ONLY) * 3)]
     assert all(len(d) == 1 for d in days)
     keys = [next(iter(d)) for d in days]
     assert [k[0] for k in keys[:3]] == ["I", "N", "L"]
