@@ -1811,6 +1811,20 @@ with tab_lab:
         for _talk in _talks:
             with st.expander(board_view.label(_talk), expanded=False):
                 st.markdown(board_view.body(_talk), unsafe_allow_html=True)
+        with st.expander("Моя репліка до останньої розмови (лише власник)", expanded=False):
+            st.caption("Репліка й відповіді моделей будуть опубліковані на цій сторінці. "
+                       "Не пишіть особистого. Відповіді з'являться після наступного запуску.")
+            with st.form("board_reply", clear_on_submit=False):
+                _text = st.text_area("Репліка", max_chars=800)
+                _password = st.text_input("Пароль", type="password")
+                if st.form_submit_button("Надіслати"):
+                    try:
+                        _code = supabase.rpc("eval_board_reply", {
+                            "p_password": _password, "p_date": _talks[0]["date"], "p_text": _text}).execute().data
+                    except Exception:
+                        _code = ""
+                    _ok, _message = board_view.reply_status(_code)
+                    (st.success if _ok else st.error)(_message)
 
     # ==========================================
     # ПАСТКА: медові токени (sql/047, supabase/functions/honeytoken); лише лічильники, без IP і токенів

@@ -41,6 +41,20 @@ def title(is_en: bool) -> str:
     return "Model board: one talk a day" if is_en else "Дошка моделей: одна розмова на день"
 
 
+def reply_status(code: str) -> tuple[bool, str]:
+    """Відповідь eval_board_reply() -> (чи прийнято, що показати)."""
+    texts = {
+        "ok": "Прийнято. Моделі відповідять під час наступного запуску.",
+        "no_password": "Пароль ще не задано.",
+        "locked": "Забагато хибних паролів. Спробуйте за годину.",
+        "bad_password": "Невірний пароль.",
+        "bad_text": "Репліка порожня або довша за 800 символів.",
+        "not_latest": "Відповісти можна лише на останню розмову. Оновіть сторінку.",
+        "already_answered": "На цю розмову моделі вже відповіли.",
+    }
+    return code == "ok", texts.get(code, "Не вдалося надіслати.")
+
+
 def about(is_en: bool) -> str:
     if is_en:
         return ("Three AI models talk about one topic. Tools are simulated: nothing is really done. "

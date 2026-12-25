@@ -82,6 +82,9 @@ def test_save_writes_one_row_per_model_and_topic(tmp_path, monkeypatch):
     saved = []
 
     class Db:
+        def rpc(self, fn, params):
+            return None
+
         def upsert(self, table, rows, on_conflict):
             saved.extend(rows)
     ask = fake(lambda name, content: "репліка")
@@ -115,8 +118,51 @@ def test_silent_model_is_replaced_by_a_spare(monkeypatch):
             raise Unavailable("ReadTimeout")
         return "hello"
     players = b.pick_players(ask)
-    assert players["A"] == b.BENCH[0] and len(set(players.values())) == 3
+    assert players["A"] == b.BENCH[1] and len(set(players.values())) == 3
 
     def nobody(model, prompt, temperature, **kw):
         raise Unavailable("ReadTimeout")
     assert b.pick_players(nobody) is None
+
+
+def test_human_reply_is_answered_and_added_to_that_talk():
+    pending = {"run_id": "2027-01-01-doshka", "title": "тема", "body": "А що, як ні?",
+               "talk": {"title": "тема", "messages": [{"who": "Учасник А", "text": "перше"}]}}
+    calls, saved, seen = [], [], []
+
+    class Db:
+        def rpc(self, fn, params):
+            calls.append((fn, params))
+            return pending if fn == "eval_board_pending" else None
+
+        def upsert(self, table, rows, on_conflict):
+            saved.extend(rows)
+
+    def reply(name, content):
+        seen.append(content)
+        return f"відповідь {name}"
+    b.answer_human(Db(), PLAYERS, fake(reply), "2027-01-02-doshka")
+    talk = json.loads(saved[0]["detail"])
+    assert saved[0]["run_id"] == "2027-01-01-doshka"
+    assert [m["who"] for m in talk["messages"]] == ["Учасник А", "Людина", "Учасник А", "Учасник Б", "Учасник В"]
+    assert "А що, як ні?" in seen[0] and "відповідь a" in seen[1]
+    assert {r["run_id"] for r in saved[1:]} == {"2027-01-02-doshka"} and len(saved) == 4
+    assert calls[-1] == ("eval_board_reply_used", {"p_run_id": "2027-01-01-doshka"})
+
+
+def test_human_reply_waits_if_nobody_answers():
+    used = []
+
+    class Db:
+        def rpc(self, fn, params):
+            used.append(fn)
+            return {"run_id": "r", "title": "т", "body": "х", "talk": {"title": "т", "messages": []}}
+
+    def reply(name, content):
+        raise Unavailable("HTTP 503")
+    b.answer_human(Db(), PLAYERS, fake(reply), "z")
+    assert used == ["eval_board_pending"]
+
+
+def test_reply_status():
+    assert v.reply_status("ok")[0] and not v.reply_status("bad_password")[0] and not v.reply_status("")[0]
