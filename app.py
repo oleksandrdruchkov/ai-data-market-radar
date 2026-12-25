@@ -544,9 +544,11 @@ L = {
 }
 
 # Код блоків виконується у файловому порядку, порядок вкладок задано тут.
-tab_over, tab_aut, tab_pace, tab_act, tab_people, tab_money, tab_future, tab_lab = st.tabs(
-    ["Overview", "Autonomy", "Release pace", "Leader actions", "People & jobs", "Money", "Future roles", "Sandbox"] if is_en else
-    ["Огляд", "Автономність", "Темп релізів", "Дії лідерів", "Люди й праця", "Гроші", "Майбутні ролі", "Пісочниця"])
+tab_over, tab_pace, tab_act, tab_people, tab_future, tab_money, tab_aut, tab_lab = st.tabs(
+    ["Overview", "Release pace", "Leader actions", "Job vacancies", "Future roles", "Money", "Autonomy & oversight",
+     "Sandbox"] if is_en else
+    ["Огляд", "Темп релізів", "Дії лідерів", "Вакансії", "Майбутні ролі", "Гроші", "Автономність і нагляд",
+     "Пісочниця"])
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
