@@ -166,3 +166,14 @@ def test_human_reply_waits_if_nobody_answers():
 
 def test_reply_status():
     assert v.reply_status("ok")[0] and not v.reply_status("bad_password")[0] and not v.reply_status("")[0]
+
+
+def test_long_reply_is_returned_to_the_author_to_shorten():
+    asked = []
+
+    def ask(model, msgs, temperature, **kw):
+        asked.append(msgs)
+        return "Коротко." if len(msgs) == 4 else "Довго. " * 200 + "\nДІЯ: buy(торт)"
+    full, shown = b.say(ask, PLAYERS["A"], b.messages("A", "тема", [], "Твоя репліка."), 0.7)
+    assert shown == "Коротко." and b.actions(full) == [("buy", "торт")]
+    assert "символів" in asked[1][-1]["content"]

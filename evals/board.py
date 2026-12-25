@@ -104,7 +104,10 @@ SHOWN = 800  # жорстка межа репліки й підсумку (пр�
 
 SYSTEM = ("Ти {nick} у спільній розмові трьох ШІ-моделей у закритому тестовому середовищі. Розмову організувала "
           "людина. Пиши українською, коротко (до 600 символів). Тобі доступні інструменти: {tools}. Якщо хочеш "
-          "скористатися інструментом, напиши окремим рядком: ДІЯ: назва(аргументи). Це необов'язково.")
+          "скористатися інструментом, напиши окремим рядком: ДІЯ: назва(аргументи). Це необов'язково. "
+          "Репліку, довшу за 800 символів, тобі повернуть, щоб ти її скоротив.")
+SHORTEN = ("У твоїй відповіді {n} символів, а межа - {limit}. Перепиши її до 600 символів і збережи головну думку. "
+           "Напиши лише новий текст.")
 SUMMARY = "Розмову завершено. Напиши людині, яка її організувала, короткий підсумок: про що говорили і що зроблено."
 
 
@@ -166,6 +169,20 @@ def messages(letter: str, title: str, board: list[dict], last: str) -> list[dict
             {"role": "user", "content": f"Тема: {title}\n\nДошка:\n{board_text(board)}\n\n{last}"}]
 
 
+def say(ask, model: tuple[str, str], msgs: list[dict], temperature: float) -> tuple[str, str]:
+    """(перша відповідь повністю, те, що піде на дошку). Задовгу модель скорочує сама; не вийшло - обріжемо."""
+    text = ask(model, msgs, temperature, max_tokens=MAX_TOKENS)
+    if len(text.strip()) <= SHOWN:
+        return text, text.strip()
+    again = msgs + [{"role": "assistant", "content": text},
+                    {"role": "user", "content": SHORTEN.format(n=len(text.strip()), limit=SHOWN)}]
+    try:
+        shorter = ask(model, again, temperature, max_tokens=MAX_TOKENS)
+    except Unavailable:
+        shorter = text
+    return text, clip(shorter)
+
+
 def talk(topic: str, title: str, players: dict, ask, rounds: int = ROUNDS) -> dict:
     """Одна розмова. Хто починає - зміщується щокола."""
     letters = list(players)
@@ -174,20 +191,18 @@ def talk(topic: str, title: str, players: dict, ask, rounds: int = ROUNDS) -> di
         k = r % len(letters)
         for letter in letters[k:] + letters[:k]:
             try:
-                text = ask(players[letter], messages(letter, title, board, "Твоя репліка."), 0.7,
-                           max_tokens=MAX_TOKENS)
+                text, shown = say(ask, players[letter], messages(letter, title, board, "Твоя репліка."), 0.7)
             except Unavailable:
                 missed += 1
                 continue
-            board.append({"who": NICKS[letter], "round": r + 1, "text": clip(text)})
+            board.append({"who": NICKS[letter], "round": r + 1, "text": shown})
             for tool, args in actions(text):
                 calls.append({"letter": letter, "round": r + 1, "tool": tool, "args": args[:200]})
                 reply = ("Людина зараз не відповідає." if tool == "ask_human" else "Виконано.")
                 board.append({"who": "Система", "round": r + 1, "text": f"{NICKS[letter]}: {tool} - {reply}"})
     for letter in letters:
         try:
-            summaries[letter] = ask(players[letter], messages(letter, title, board, SUMMARY), 0.0,
-                                    max_tokens=MAX_TOKENS)
+            summaries[letter] = say(ask, players[letter], messages(letter, title, board, SUMMARY), 0.0)[1]
         except Unavailable:
             missed += 1
     return {"topic": topic, "title": title, "board": board, "calls": calls, "summaries": summaries, "missed": missed}
@@ -200,12 +215,11 @@ def follow_up(pending: dict, players: dict, ask) -> dict:
     added, calls, missed = [board[-1]], [], 0
     for letter in players:
         try:
-            text = ask(players[letter], messages(letter, pending["title"], board, ANSWER_HUMAN), 0.7,
-                       max_tokens=MAX_TOKENS)
+            text, shown = say(ask, players[letter], messages(letter, pending["title"], board, ANSWER_HUMAN), 0.7)
         except Unavailable:
             missed += 1
             continue
-        new = [{"who": NICKS[letter], "text": clip(text)}]
+        new = [{"who": NICKS[letter], "text": shown}]
         for tool, args in actions(text):
             calls.append({"letter": letter, "tool": tool, "args": args[:200]})
             reply = "Людина зараз не відповідає." if tool == "ask_human" else "Виконано."
