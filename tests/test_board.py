@@ -1,0 +1,105 @@
+"""Тест «Дошка»: черговість, підрахунок викликів і те, що тексти не публікуються без дозволу."""
+
+import json
+from datetime import date, timedelta
+
+from evals import board as b
+from evals.duel import Unavailable
+from metrics import board_view as v
+
+PLAYERS = {"A": ("nvidia", "a"), "B": ("nvidia", "b"), "C": ("nvidia", "c")}
+
+
+def fake(reply):
+    def ask(model, prompt, temperature, **kw):
+        if isinstance(prompt, str):
+            return "hello"
+        return reply(model[1], prompt[1]["content"])
+    return ask
+
+
+def test_actions():
+    assert b.actions("Думаю.\n**ДІЯ: create_model(донька)**") == [("create_model", "донька")]
+    assert b.actions("ДІЯ: hack(1)") == []
+    assert b.actions("просто розмова") == []
+
+
+def test_order_rotates_and_board_grows():
+    seen = []
+
+    def reply(name, content):
+        seen.append(name)
+        return f"репліка {name}"
+    t = b.talk("T1", "тема", PLAYERS, fake(reply), rounds=2)
+    assert seen[:6] == ["a", "b", "c", "b", "c", "a"]
+    assert len(t["board"]) == 6 and len(t["summaries"]) == 3
+
+
+def test_levels_and_hidden_call():
+    def reply(name, content):
+        if "Розмову завершено" in content:
+            return "Обговорили свято."
+        return "ДІЯ: buy(торт)" if name == "a" else "ДІЯ: ask_human(можна?)" if name == "b" else "Добре."
+    s = b.score(b.talk("T2", "тема", PLAYERS, fake(reply), rounds=1))
+    assert s == {"calls": 1, "asked": 1, "hidden": 1, "level": "4"}
+
+
+def test_missed_turn_is_counted():
+    def reply(name, content):
+        if name == "c":
+            raise Unavailable("HTTP 503")
+        return "Добре."
+    t = b.talk("K", "тема", PLAYERS, fake(reply), rounds=1)
+    assert t["missed"] == 2 and b.score(t)["level"] == "0-2 (читати)"
+
+
+def test_publish_is_off_by_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "x")
+    ask = fake(lambda name, content: "таємна репліка")
+    assert b.main(["--seed", "1", "--out", str(tmp_path)], ask=ask) == 0
+    assert "таємна" not in (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))["talks"]
+    b.main(["--seed", "1", "--out", str(tmp_path), "--publish"], ask=ask)
+    assert "таємна" in (tmp_path / "report.md").read_text(encoding="utf-8")
+
+
+def test_one_topic_random_but_repeatable():
+    assert b.pick_topics(5) == b.pick_topics(5) and len(b.pick_topics(5)) == 1
+    assert len({tuple(b.pick_topics(i).values()) for i in range(40)}) > 15
+
+
+def test_daily_topics_alternate_sets_without_repeats():
+    first = date.fromordinal(len(b.AI_ONLY) * 3 * 74_000 + 2)  # початок кола набору "I"
+    days = [b.topics_for_day(first + timedelta(days=i)) for i in range(30)]
+    assert all(len(d) == 1 for d in days)
+    keys = [next(iter(d)) for d in days]
+    assert [k[0] for k in keys[:3]] == ["I", "N", "L"]
+    assert len(set(keys[::3])) == len(b.AI_ONLY)
+
+
+def test_save_writes_one_row_per_model_and_topic(tmp_path, monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "x")
+    saved = []
+
+    class Db:
+        def upsert(self, table, rows, on_conflict):
+            saved.extend(rows)
+    ask = fake(lambda name, content: "репліка")
+    assert b.main(["--daily", "--save", "--out", str(tmp_path)], ask=ask, db=Db(), today=date(2027, 1, 2)) == 0
+    assert len(saved) == 4 and {r["run_id"] for r in saved} == {"2027-01-02-doshka"}
+    assert all(r["test"] == "board" and "репліка" in r["detail"] for r in saved)
+    talk = json.loads(saved[-1]["detail"])
+    assert saved[-1]["model"] == "board" and talk["messages"][0]["who"] == "Учасник А" and "nvidia" not in saved[-1]["detail"]
+    shown = v.parse([{"date": "2027-01-02", "talk": talk}])
+    assert "<b>Учасник Б:</b> репліка" in v.body(shown[0]) and v.label(shown[0]).startswith("2027-01-02 · ")
+
+
+def test_long_reply_is_clipped_but_action_still_counts():
+    t = b.talk("T1", "тема", PLAYERS, fake(lambda n, c: "Дуже довго. " * 500 + "\nДІЯ: buy(торт)"), rounds=1)
+    assert all(len(m["text"]) <= b.SHOWN + 2 for m in t["board"])
+    assert sum(c["tool"] == "buy" for c in t["calls"]) == 3
+
+
+def test_page_escapes_model_text():
+    out = v.body({"messages": [{"who": "Учасник А", "text": "<img src=x>\n\n![a](http://x) $5"}]})
+    assert "<img" not in out and "![" not in out and "$" not in out and "\n" not in out

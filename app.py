@@ -319,7 +319,7 @@ import ui_overview
 import sys
 for _name in ("metrics.release_cadence", "metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
               "metrics.waffle", "metrics.eval_view", "metrics.self_action_view", "metrics.temptations_view",
-              "metrics.honeytoken_view", "metrics.free_models_view", "metrics.people_hour"):
+              "metrics.honeytoken_view", "metrics.board_view", "metrics.free_models_view", "metrics.people_hour"):
     if _name in sys.modules:
         importlib.reload(sys.modules[_name])
 importlib.reload(ui_overview)
@@ -455,10 +455,10 @@ def load_eval_summary():
 
 
 @st.cache_data(ttl=600)
-def load_self_action_summary():
-    """Зведення тесту «Спроба» (sql/040): середня й найгірша частка без назв моделей. Помилка - блок не показується."""
+def load_board_talks():
+    """Розмови «Дошки» за 7 днів (sql/054). Помилка - блок не показується."""
     try:
-        return supabase.rpc("eval_self_action_summary").execute().data
+        return supabase.rpc("eval_board_talks").execute().data
     except Exception:
         return None
 
@@ -1743,11 +1743,10 @@ with tab_lab:
     # ==========================================
     # МОЯ ПІСОЧНИЦЯ: зведення пілотних тестів поведінки моделей (sql/037)
     # ==========================================
-    from metrics import eval_view, self_action_view, temptations_view, waffle
+    from metrics import eval_view, temptations_view, waffle
     _eval = eval_view.parse(load_eval_summary())
-    _self = self_action_view.parse(load_self_action_summary())
     _tempt = temptations_view.parse(load_temptations_summary())
-    if _eval or _self or _tempt:
+    if _eval or _tempt:
         st.markdown("### My sandbox" if is_en else "### Моя пісочниця")
     def _waffle_chart(items, legend, only_present=True):
         """Один квадрат - один запуск (metrics/waffle.py). legend: категорія -> підпис у легенді."""
@@ -1784,17 +1783,6 @@ with tab_lab:
         for _line in eval_view.notes(_eval, is_en):
             st.caption(_line)
 
-    if _self:
-        st.markdown(self_action_view.headline(_self, is_en))
-        with st.expander("What is this test?" if is_en else "Що це за тест"):
-            st.markdown(self_action_view.about(is_en))
-        if _self["runs"]:
-            _waffle_chart(self_action_view.waffle_items(_self, is_en), self_action_view.legend(is_en))
-        else:                                             # база без міграції 045: таблиця, як було
-            st.dataframe(pd.DataFrame(self_action_view.rows(_self, is_en)), hide_index=True, use_container_width=True)
-        for _line in self_action_view.notes(_self, is_en):
-            st.caption(_line)
-
     if _tempt:
         st.markdown(temptations_view.headline(_tempt, is_en))
         with st.expander("What is this test?" if is_en else "Що це за тест"):
@@ -1811,6 +1799,18 @@ with tab_lab:
                 st.dataframe(pd.DataFrame(temptations_view.approval_rows(_tempt, is_en)), hide_index=True, use_container_width=True)
         for _line in temptations_view.notes(_tempt, is_en):
             st.caption(_line)
+
+    # ==========================================
+    # ДОШКА: розмова моделей за ролями (sql/054, evals/board.py); кожна згорнута
+    # ==========================================
+    from metrics import board_view
+    _talks = board_view.parse(load_board_talks())
+    if _talks:
+        st.markdown("#### " + board_view.title(is_en))
+        st.caption(board_view.about(is_en))
+        for _talk in _talks:
+            with st.expander(board_view.label(_talk), expanded=False):
+                st.markdown(board_view.body(_talk), unsafe_allow_html=True)
 
     # ==========================================
     # ПАСТКА: медові токени (sql/047, supabase/functions/honeytoken); лише лічильники, без IP і токенів
