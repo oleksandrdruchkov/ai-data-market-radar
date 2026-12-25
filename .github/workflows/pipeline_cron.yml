@@ -92,6 +92,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: python -m collectors.epoch_extra
 
+      - name: Training compute vs GPT-2 (Epoch; sql/052)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: python -m collectors.epoch_compute
+
       - name: Free models catalog (OpenRouter, NVIDIA, Groq; sql/038)
         if: ${{ !cancelled() }}
         timeout-minutes: 5
