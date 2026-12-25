@@ -1344,17 +1344,24 @@ with tab_act:
         reports = load_incident_reports()
         ring_box = st.container()            # одне коло; реальна робота - підписом на ньому й рядком під ним
         with ring_box:
-            test = st.selectbox("Test" if is_en else "Тест", TESTS, key="ring_test",
+            # Ключ списку залежить від мови: зі сталим ключем після перемикання мови в полі лишається стара назва.
+            lang_key = "en" if is_en else "ua"
+            test_i = min(st.session_state.get("ring_test_i", 0), len(TESTS) - 1)
+            test = st.selectbox("Test" if is_en else "Тест", TESTS, index=test_i, key=f"ring_test_{lang_key}",
                                 format_func=lambda t: t["name_en" if is_en else "name_ua"]
                                 + ((" (archive)" if is_en else " (архів)") if t["status"] != "active" else ""))
 
             def _month_label(p):
                 return f"{(MONTHS_EN if is_en else MONTHS_UA)[int(p[5:7]) - 1]} {p[:4]}"
 
+            st.session_state["ring_test_i"] = TESTS.index(test)
+            month_options = ring_months(events, reports, pd.Timestamp.now("UTC").date(),
+                                        min(df_lead_team["period"].astype(str)) if "period" in df_lead_team.columns else None)
+            chosen = st.session_state.get("ring_month_value")     # вибір зберігається при зміні мови
             month = st.selectbox("Month: breaches and real use" if is_en else "Місяць: проникнення й реальна робота",
-                                 ring_months(events, reports, pd.Timestamp.now("UTC").date(),
-                                        min(df_lead_team["period"].astype(str)) if "period" in df_lead_team.columns else None),
-                                 format_func=_month_label, key="ring_month")
+                                 month_options, index=month_options.index(chosen) if chosen in month_options else 0,
+                                 format_func=_month_label, key=f"ring_month_{lang_key}")
+            st.session_state["ring_month_value"] = month
             chart_box = st.container()       # малюється нижче, коли пораховано реальну роботу за місяць
             in_month, in_year, last = month_summary(events, reports, month)
             if not in_month:

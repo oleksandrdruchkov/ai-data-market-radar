@@ -907,7 +907,7 @@ def render_research(sb, is_en: bool) -> None:
     options = labels[::-1]
     c_period, c_share = st.columns([1, 1])
     with c_period:
-        chosen = st.selectbox(_t(is_en, "Quarter", "Квартал"), options, index=0, key="research_period")
+        chosen = st.selectbox(_t(is_en, "Quarter", "Квартал"), options, index=0, key=f"research_period_{'en' if is_en else 'ua'}")
     with c_share:
         as_share = st.toggle(_t(is_en, "Stretch both bars to 100 %", "Розтягнути обидва стовпчики до 100 %"),
                              value=False, key="research_share")
