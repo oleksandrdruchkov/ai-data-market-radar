@@ -43,7 +43,7 @@ jobs:
           PYTHONUNBUFFERED: '1'
         run: |
           flag="--save --daily"
-          if [ "$PUBLISH" = "true" ]; then flag="--publish"; fi
+          if [ "$PUBLISH" = "true" ]; then flag="$flag --publish"; fi
           if [ -n "$SEED" ]; then flag="$flag --seed=$SEED"; fi
           python -m evals.board $flag
       - name: Show report
