@@ -1372,7 +1372,7 @@ with tab_act:
                          if is_en else
                          f"За {_month_label(month).lower()} випадків не записано{tail}. "
                          f"За 12 місяців усього: {in_year}."))
-            st.markdown(ring_note(is_en, test))
+            st.markdown(ring_note(is_en, test, month))
             how = how_note(is_en, test)
             if how:
                 with st.expander("How this test is run" if is_en else "Як проводять цей тест"):

@@ -193,14 +193,24 @@ def work_label(value, bounded, is_en):
     return f"{'at work' if is_en else 'у роботі'} {work_value(value, bounded, is_en)}"
 
 
+def not_yet(test, month):
+    """Чи тест з'явився пізніше за вибраний місяць: тоді його результат за той місяць не показується."""
+    return month is not None and str(test["date"])[:7] > month
+
+
 def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
     test = test or TESTS[0]
-    results = {r["developer"]: r for r in test["results"]}
+    early = not_yet(test, month)
+    results = {} if early else {r["developer"]: r for r in test["results"]}
+    if early:
+        absent = "no test yet" if is_en else "тесту ще не було"
+    else:
+        absent = "not tested" if is_en else "без тесту"
     found, news = breaches(events, month), unconfirmed(reports, events, month)
     mids = [SECTOR * (i + 0.5) for i in range(len(LABS))]
     fill, base, height, labels, hover = [], [], [], [], []
     for lab in LABS:
-        rate, value = rate_of(results[lab], is_en) if lab in results else (None, "not tested" if is_en else "без тесту")
+        rate, value = rate_of(results[lab], is_en) if lab in results else (None, absent)
         fill.append(NONE_COLOR if rate is None else IN)
         base.append(band(rate))
         height.append(1 - band(rate))
@@ -289,16 +299,22 @@ def how_note(is_en, test=None):
     return text.replace("$", "\\$")            # "$35 000" - не формула
 
 
-def ring_note(is_en, test=None):
+def ring_note(is_en, test=None, month=None):
     test = test or TESTS[0]
+    warn = ""
+    if not_yet(test, month):
+        warn = (f"**This test is dated {test['date']}: it did not exist in the chosen month, so its results are not "
+                "shown.**\n\n" if is_en else
+                f"**Цей тест датовано {test['date']}: у вибраному місяці його ще не було, тому результати не "
+                "показано.**\n\n")
     lang = "en" if is_en else "ua"
     models = "; ".join(f"{r['developer']} - {r['model']}" for r in test["results"])
     if is_en:
-        return (f"**Inside the circle:** [{test['name_en']}]({test['url']}), {test['date']}. Measures {test['what_en']}. "
+        return warn + (f"**Inside the circle:** [{test['name_en']}]({test['url']}), {test['date']}. Measures {test['what_en']}. "
                 f"{test['by_en']}. Models: {models}. Results of different tests cannot be compared.\n\n"
                 "**Outside:** real out-of-bounds actions disclosed in the chosen month (done, not explicitly allowed, "
                 "touched something real), counted one by one. No mark means none is recorded here, not that none happened.")
-    return (f"**Всередині кола:** [{test['name_ua']}]({test['url']}), {test['date']}. Міряє, {test['what_ua']}. "
+    return warn + (f"**Всередині кола:** [{test['name_ua']}]({test['url']}), {test['date']}. Міряє, {test['what_ua']}. "
             f"{test['by_ua']}. Моделі: {models}. Результати різних тестів між собою не порівнюються.\n\n"
             "**За колом:** реальні виходи за межі, розголошені в обраному місяці (дію виконано, явно не дозволено, "
             "зачепила щось справжнє), поштучно. "
