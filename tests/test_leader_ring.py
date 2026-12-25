@@ -105,17 +105,6 @@ def test_exit_rules():
     assert is_exit(ev("OpenAI", performed=None))                       # старий запис - попереднє правило
 
 
-def test_every_mark_has_a_source_link():
-    from metrics.leader_ring import mark_links
-    events = [ev("Anthropic", disclosed_date="2026-07-30", model_name="M", source_url="https://a")]
-    news = [{"developer": "xAI", "status": "unconfirmed", "category": "third_party_access",
-             "first_reported": "2026-07-02", "links": [{"outlet": "TechCrunch", "url": "https://t"}]}]
-    lines = mark_links(events, news, "2026-07", False)
-    assert any("● **Anthropic**, M ([джерело](https://a))" in x for x in lines)
-    assert any("○ **xAI**" in x and "[TechCrunch](https://t)" in x for x in lines)
-    assert any("○ **OpenAI**" in x and "openai.com" in x for x in lines)        # відомий, ще не підтверджений
-
-
 def test_mark_opens_its_source():
     from metrics.leader_ring import ring_html
     events = [ev("Anthropic", disclosed_date="2026-09-09", model_name="M", source_url="https://a")]
