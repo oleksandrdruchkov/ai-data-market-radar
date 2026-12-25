@@ -134,23 +134,6 @@ def ring_html(fig):
                        config={"displayModeBar": False, "scrollZoom": False, "responsive": True})
 
 
-def mark_links(events, reports, month, is_en):
-    """Під колом: кожна мітка обраного місяця з посиланням на джерело (● підтверджена, ○ ще ні)."""
-    out = []
-    for lab in LABS:
-        for e in events:
-            if e.get("developer") == lab and _is_breach(e) and _date(e)[:7] == month:
-                label = exit_label(e, is_en)
-                out.append(f"● **{lab}**, {e.get('model_name') or ''}" + (f": {label}" if label else "")
-                           + f" ([{'source' if is_en else 'джерело'}]({e.get('source_url')}))")
-        if lab not in unconfirmed(reports, events, month):
-            continue
-        links = _pending_links(reports, lab, month)
-        shown = ", ".join(f"[{name or ('source' if is_en else 'джерело')}]({url})" for url, name in links.items())
-        out.append(f"○ **{lab}**, {'not yet confirmed' if is_en else 'ще не підтверджено'}: {shown}")
-    return out
-
-
 def months(events, reports, today, start=None):
     """Місяці для вибору: від першого відомого випадку (або від start,
     якщо той раніший) до поточного, новіші згори."""
