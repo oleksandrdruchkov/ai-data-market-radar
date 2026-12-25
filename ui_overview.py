@@ -52,7 +52,6 @@ AA_MIN_PAIRS = 8
 C_AUTONOMY = "#7F77DD"
 C_PEOPLE = "#1D9E75"
 C_MONEY = "#854F0B"
-C_COMPUTE = "#b45309"
 C_OWN, C_DEBT, C_EQUITY = "#B4B2A9", "#EF9F27", "#D85A30"
 
 DIR_COLORS = {
@@ -172,7 +171,7 @@ def load_growth(_sb) -> tuple[dict | None, str | None]:
         except Exception:
             aa = pd.DataFrame()
         return {"t50": t50, "eci": eci, "ai": ai, "fin": fin, "combined": combined, "aa": aa,
-                "compute": _fetch(_sb, "train_compute_x_gpt2"), "cn_labs": load_cn_labs(_sb)}, None
+                "cn_labs": load_cn_labs(_sb)}, None
     except Exception as ex:
         return None, str(ex)[:300]
 
@@ -379,16 +378,8 @@ def trend_series(aut: dict, new_set: pd.DataFrame, measured: pd.DataFrame, eci: 
     return out, unit
 
 
-def compute_line(compute: pd.DataFrame | None) -> pd.Series:
-    """Рекорди обчислень на навчання (у разах від GPT-2) за датою; порожньо, якщо збирач ще не працював."""
-    if compute is None or compute.empty:
-        return pd.Series(dtype=float)
-    return compute.dropna(subset=["value"]).set_index("period_start")["value"].sort_index().astype(float)
-
-
-def simple_figure(trend: pd.DataFrame, unit: float, is_en: bool, compute: pd.Series | None = None) -> go.Figure:
-    """Головний вигляд: у скільки разів більше, ніж у GPT-2, - довжина завдання і, якщо є дані,
-    обчислення на навчання. Обидві лінії суцільні й закінчуються на останній відомій точці."""
+def simple_figure(trend: pd.DataFrame, unit: float, is_en: bool) -> go.Figure:
+    """Головний вигляд: одна суцільна лінія - у скільки разів більше завдання, ніж у GPT-2."""
     fig = go.Figure()
     if not trend.empty:
         hover = [f"{count_text(v)} × GPT-2 · " +
@@ -408,26 +399,11 @@ def simple_figure(trend: pd.DataFrame, unit: float, is_en: bool, compute: pd.Ser
         fig.add_annotation(x=trend.index[-1], y=math.log10(end["units"]), text=text, showarrow=True, arrowhead=0,
                            arrowwidth=1, arrowcolor=C_AUTONOMY, ax=-48, ay=0, xanchor="right", align="right",
                            font=dict(size=12, color="#0f172a"), bgcolor="rgba(255,255,255,0.9)")
-    has_compute = compute is not None and not compute.empty
-    if has_compute:
-        fig.add_trace(go.Scatter(x=compute.index, y=compute, mode="lines", showlegend=False,
-                                 line=dict(color=C_COMPUTE, width=2.5, shape="hv"),
-                                 text=[f"{count_text(v)} × GPT-2" for v in compute],
-                                 hovertemplate="%{x|%m.%Y}: %{text}" + _t(is_en, " compute", " обчислень")
-                                               + "<extra></extra>"))
-        fig.add_trace(go.Scatter(x=[compute.index[-1]], y=[compute.iloc[-1]], mode="markers", showlegend=False,
-                                 marker=dict(size=9, color=C_COMPUTE), hoverinfo="skip"))
-        for tr in fig.data:                                   # пояснення - у легенді над графіком
-            tr.hoverlabel = dict(namelength=0)
-        fig.layout.annotations = fig.layout.annotations[:1]   # лише "GPT-2 = 1": два кінцеві підписи налазять
-    ticks = [1, 10, 100, 1000, 10000, 100000, 1000000]
+    ticks = [1, 10, 100, 1000, 10000, 100000]
     start = trend.index[0] if not trend.empty else BASE_MONTH
     top = math.log10(trend["units"].iloc[-1]) if not trend.empty else 5
-    if has_compute:
-        top = max(top, math.log10(compute.iloc[-1]))
-        start = min(start, compute.index[0])               # GPT-2 за обчисленнями датований раніше
     fig.update_layout(height=400, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", hovermode="closest",
-                      margin=dict(l=62 if has_compute else 52, r=22, t=8, b=30),            # r - щоб не обрізався підпис року
+                      margin=dict(l=52, r=22, t=8, b=30),            # r - щоб не обрізався підпис року
                       font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=11),
                       yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False,
                                  range=[-0.15, max(5.6, top + 0.4)],
@@ -436,20 +412,6 @@ def simple_figure(trend: pd.DataFrame, unit: float, is_en: bool, compute: pd.Ser
                                  range=[start - pd.DateOffset(months=3),
                                         pd.Timestamp.today().normalize() + pd.DateOffset(months=3)]))
     return fig
-
-
-def legend_html(trend: pd.DataFrame, compute: pd.Series, is_en: bool) -> str:
-    """Дві строки над графіком: що означає кожна лінія і де вона зараз."""
-    rows = [(C_COMPUTE, compute.iloc[-1], _t(is_en, "training compute", "обчислень на навчання моделі"))]
-    if not trend.empty:
-        est = bool(trend["estimate"].iloc[-1])
-        rows.append((C_AUTONOMY, trend["units"].iloc[-1],
-                     _t(is_en, "longer tasks", "довші завдання під силу")
-                     + (_t(is_en, " (estimate)", " (оцінка)") if est else "")))
-    return "".join(
-        f"<div style='display:flex; gap:8px; align-items:center; font-size:0.9rem; color:#0f172a;'>"
-        f"<span style='width:20px; height:4px; background:{c}; flex:none'></span>"
-        f"<span><b>≈ {count_text(v)}×</b> {text}</span></div>" for c, v, text in rows)
 
 
 def short_name(name: str) -> str:
@@ -654,19 +616,17 @@ def render_growth(sb, is_en: bool) -> None:
     chart_slot = st.container()                        # графік - над перемикачем
     detailed = st.toggle(_t(is_en, "More",
                             "Більше"), value=False, key="growth_detailed")
-    has_compute = not compute_line(data.get("compute")).empty
     title = (_t(is_en, "How fast it grows: autonomy, AI specialists and money",
                 "Як швидко зростає: автономність, фахівці ШІ і гроші") if detailed else
-             (_t(is_en, "Models grow, compute grows too", "Моделі ростуть, обчислення теж") if has_compute else
-              _t(is_en, "How many GPT-2s fit into the leading model", "Скільки GPT-2 вміщує модель-лідер")))
+             _t(is_en, "How much AI has grown since 2019", "Наскільки виріс ШІ з 2019 року"))
     title_slot.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin:6px 0 2px;'>"
                         + title + "</div>", unsafe_allow_html=True)
     if not detailed:
-        caption_slot.caption(_t(is_en, "How many times more than GPT-2 (2019). Each grid step is ten times more · hover or tap",
-                                "У скільки разів більше, ніж у GPT-2 (2019). Кожна поділка - у 10 разів більше · наведіть або торкніться")
-                             if has_compute else
-                             _t(is_en, "General trend since 2019: how many times bigger a task the leading model can do than GPT-2. Newest part is an estimate · hover or tap",
-                                "Загальна тенденція з 2019 року: у скільки разів більше завдання під силу моделі-лідеру, ніж GPT-2. Найсвіжіша частина - оцінка · наведіть або торкніться"))
+        caption_slot.caption(_t(is_en,
+                                "How many times longer (in human time) are the tasks the strongest model can do, compared "
+                                "with GPT-2 (2019). Each grid step up means ten times more. The newest part is an estimate.",
+                                "У скільки разів довші завдання (за часом людини) виконує найсильніша модель, ніж GPT-2 "
+                                "(2019). Кожна поділка вгору означає ще в 10 разів більше. Найсвіжіша частина - оцінка."))
         with chart_slot:
             adjusted, corrected = with_aa_correction(data["eci"], data.get("aa"))
             per_doubling, pairs = eci_per_doubling(data.get("combined"), adjusted)
@@ -676,16 +636,7 @@ def render_growth(sb, is_en: bool) -> None:
                                      ignore_index=True)
             trend, unit = trend_series(aut, new_set, data.get("combined"), adjusted, pd.Timestamp.today(),
                                        per_doubling)
-            compute = compute_line(data.get("compute"))
-            if not compute.empty:
-                st.markdown(legend_html(trend, compute, is_en), unsafe_allow_html=True)
-            show_chart(simple_figure(trend, unit, is_en, compute))
-            if not compute.empty:
-                st.caption(_t(is_en,
-                              f"Compute: last known record {compute.index[-1]:%m.%Y} (Epoch AI, CC BY 4.0). Many new "
-                              "models do not disclose it, so this line is a lower bound.",
-                              f"Обчислення: останній відомий рекорд - {compute.index[-1]:%m.%Y} (Epoch AI, CC BY 4.0). "
-                              "Багато нових моделей їх не оприлюднюють, тому ця лінія - нижня межа."))
+            show_chart(simple_figure(trend, unit, is_en))
         note = trend_note(is_en, estimate_range(trend, data["eci"], per_doubling), per_doubling, pairs, corrected)
         note += aa_note(data.get("aa"), backup, is_en)
         render_how(data, leaders, top, is_en, note, tie_note=False)
