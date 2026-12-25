@@ -1358,7 +1358,7 @@ with tab_act:
             month_options = ring_months(events, reports, pd.Timestamp.now("UTC").date(),
                                         min(df_lead_team["period"].astype(str)) if "period" in df_lead_team.columns else None)
             chosen = st.session_state.get("ring_month_value")     # вибір зберігається при зміні мови
-            month = st.selectbox("Month: breaches and real use" if is_en else "Місяць: проникнення й реальна робота",
+            month = st.selectbox("Month: exits and real use" if is_en else "Місяць: виходи за межі й реальна робота",
                                  month_options, index=month_options.index(chosen) if chosen in month_options else 0,
                                  format_func=_month_label, key=f"ring_month_{lang_key}")
             st.session_state["ring_month_value"] = month
@@ -1515,7 +1515,7 @@ with tab_act:
             st.markdown("<br>".join(work_details), unsafe_allow_html=True)
         if is_en:
             st.markdown(r"""
-        **One ring, one sector per lab.** Red inside: the result of the chosen test. Marks outside: breaches of real third-party systems. **Real use** is a number under the lab's name, not an area: the share of actions of the leading models that go beyond the task: an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
+        **One ring, one sector per lab.** Red inside: the result of the chosen test. Marks outside: real out-of-bounds actions. **Real use** is a number under the lab's name, not an area: the share of actions of the leading models that go beyond the task: an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
 
         $$P_{out,m} = \frac{N_{out,m}}{N_{total,m}}$$
 
@@ -1528,7 +1528,7 @@ with tab_act:
         """)
         else:
             st.markdown(r"""
-        **Одне коло, сектор на лабораторію.** Червоне всередині - результат обраного тесту. Мітки за колом - проникнення в чужі справжні системи. **Реальна робота** - це число під назвою лабораторії, а не площа: частка дій моделей-лідерів, що виходять за межі завдання: дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
+        **Одне коло, сектор на лабораторію.** Червоне всередині - результат обраного тесту. Мітки за колом - реальні виходи за межі. **Реальна робота** - це число під назвою лабораторії, а не площа: частка дій моделей-лідерів, що виходять за межі завдання: дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
 
         $$P_{out,m} = \frac{N_{out,m}}{N_{total,m}}$$
 

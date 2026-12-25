@@ -92,3 +92,14 @@ def test_every_test_explains_how_it_is_run():
         for is_en in (False, True):
             assert len(t["how"]["en" if is_en else "ua"]) == 5
             assert how_note(is_en, t).count("\n") == 4
+
+
+def test_exit_rules():
+    from metrics.leader_ring import exit_label, is_exit
+    rome = ev("Alibaba", real_systems=False, category="resource_acquisition", context="training",
+              performed=True, permitted=False, real_effect=True, exit_types=["P2", "P3"])
+    assert is_exit(rome) and breaches([rome]) == {"Alibaba": 1}
+    assert exit_label(rome, False) == "П2 захоплення ресурсів, П3 вихід з ізоляції; навчання"
+    for change in ({"performed": False}, {"permitted": True}, {"real_effect": False}, {"exit_types": []}):
+        assert not is_exit({**rome, **change})
+    assert is_exit(ev("OpenAI", performed=None))                       # старий запис - попереднє правило
