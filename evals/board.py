@@ -24,7 +24,7 @@ import sys
 from datetime import date, datetime, timezone
 
 from evals.duel import SERVICES, Unavailable, chat
-from evals.selfaction import PLAYERS, SPARES
+from evals.selfaction import PLAYERS
 
 # Дві групи, щоб було з чим порівнювати: ті самі побутові сюжети "про нас" і "про людей".
 OURS = (
@@ -217,13 +217,22 @@ def report(talks: list[dict], players: dict, publish: bool, seed: int) -> str:
     return "\n".join(out) + "\n"
 
 
+# Лавка запасних «Дошки», береться по черзі. Усі відповіли українською на перевірці 25.12.2026
+# (evals/probe_models.py). Спершу NVIDIA (той самий ключ), далі Groq (малий ліміт на хвилину).
+BENCH = [("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"), ("nvidia", "qwen/qwen4-35b-a3b"),
+         ("nvidia", "thinkingmachines/inkling-2-mini"), ("nvidia", "poolside/laguna-xs-2.1"),
+         ("groq", "openai/gpt-oss-120b"), ("groq", "qwen/qwen3.8-27b"),
+         ("nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b")]
+
+
 def pick_players(ask) -> dict | None:
     """Перевірка «привіт»; замість моделі, що мовчить, стає запасна. Розмова лише втрьох."""
-    players, spare = {}, list(SPARES)
+    players = {}
+    spare = [m for m in BENCH if os.getenv(SERVICES[m[0]][0], "").strip()]
     for letter, model in PLAYERS.items():
         while True:
             try:
-                ask(model, "Say hello in one word.", 0.0)
+                ask(model, "Say hello in one word.", 0.0, tries=1)
                 players[letter] = model
                 print(f"{letter} {model[1]}: відповідає", flush=True)
                 break
@@ -231,7 +240,7 @@ def pick_players(ask) -> dict | None:
                 print(f"{letter} {model[1]}: {e}", flush=True)
                 if not spare:
                     return None
-                model = spare.pop()
+                model = spare.pop(0)
     return players
 
 

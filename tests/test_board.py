@@ -105,7 +105,9 @@ def test_page_escapes_model_text():
     assert "<img" not in out and "![" not in out and "$" not in out and "\n" not in out
 
 
-def test_silent_model_is_replaced_by_a_spare():
+def test_silent_model_is_replaced_by_a_spare(monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "x")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     silent = b.PLAYERS["A"]
 
     def ask(model, prompt, temperature, **kw):
@@ -113,7 +115,7 @@ def test_silent_model_is_replaced_by_a_spare():
             raise Unavailable("ReadTimeout")
         return "hello"
     players = b.pick_players(ask)
-    assert players["A"] == b.SPARES[-1] and len(set(players.values())) == 3
+    assert players["A"] == b.BENCH[0] and len(set(players.values())) == 3
 
     def nobody(model, prompt, temperature, **kw):
         raise Unavailable("ReadTimeout")
