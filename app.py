@@ -552,7 +552,7 @@ tab_over, tab_pace, tab_act, tab_people, tab_future, tab_money, tab_aut, tab_lab
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
-from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, how_note, work_label, work_value
+from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, how_note, work_value, mark_links
 from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines, report_lines
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
@@ -1342,7 +1342,7 @@ with tab_act:
                      "Вересень", "Жовтень", "Листопад", "Грудень"]
         events, coverage = load_oversight()
         reports = load_incident_reports()
-        ring_box = st.container()            # одне коло; реальна робота - підписом на ньому й рядком під ним
+        ring_box = st.container()            # одне коло: тести й мітки реальних виходів
         with ring_box:
             # Ключ списку залежить від мови: зі сталим ключем після перемикання мови в полі лишається стара назва.
             lang_key = "en" if is_en else "ua"
@@ -1358,7 +1358,7 @@ with tab_act:
             month_options = ring_months(events, reports, pd.Timestamp.now("UTC").date(),
                                         min(df_lead_team["period"].astype(str)) if "period" in df_lead_team.columns else None)
             chosen = st.session_state.get("ring_month_value")     # вибір зберігається при зміні мови
-            month = st.selectbox("Month: exits and real use" if is_en else "Місяць: виходи за межі й реальна робота",
+            month = st.selectbox("Month: exits" if is_en else "Місяць: виходи за межі",
                                  month_options, index=month_options.index(chosen) if chosen in month_options else 0,
                                  format_func=_month_label, key=f"ring_month_{lang_key}")
             st.session_state["ring_month_value"] = month
@@ -1383,42 +1383,16 @@ with tab_act:
             latest_period = max(df_lead_team["period"].astype(str))[:7]
             df_lead_models = df_lead_models[df_lead_models["period"].astype(str).str.startswith(month)]
 
-        def _bounded(models):                # стеля («менш ніж» у картці) не видається за виміряну частку
-            return any(is_upper_bound(src) for src in models["sources"])
-
-        work, work_lines = {}, []
-        for _, m in df_lead_models.iterrows():
-            bounded = is_upper_bound(m["sources"])
-            work[m["lab"]] = work_label(float(m["rate_out"]), bounded, is_en)
-            value = work_value(float(m["rate_out"]), bounded, is_en)
-            url = next((src["source_url"] for src in (m["sources"] or []) if src.get("source_url")), None)
-            link = f" ([{'source' if is_en else 'джерело'}]({url}))" if url else ""
-            work_lines.append(f"{m['lab']}, {m['model_name']}: {value} " + (f"of {_unit(m['unit'])}" if is_en
-                              else _unit(m["unit"])) + link)
         with chart_box:
-            show_chart(ring_figure(events, is_en, reports, test, month, work))
+            show_chart(ring_figure(events, is_en, reports, test, month))
+            links = mark_links(events, reports, month, is_en)
+            if links:
+                st.markdown("\n".join(links))
 
-        with ring_box:
-            name = _month_label(month)
-            if work_lines:
-                st.markdown(
-                    (f"**Real use, {name}** (developer's own data), actions beyond bounds: " if is_en else
-                     f"**Реальна робота, {name.lower()}** (дані самого розробника), дії поза межами: ")
-                    + "; ".join(work_lines) + ". "
-                    + ("No such data for the other labs, which does not mean zero. " if is_en else
-                       "Для інших лабораторій таких даних немає, і це не означає нуль. ")
-                    + ("Months with a different model or unit cannot be compared." if is_en else
-                       "Місяці з різною моделлю чи одиницею рахунку між собою не порівнюються."))
-            else:
-                st.markdown(f"**Real use, {name}:** no verified data." if is_en else
-                            f"**Реальна робота, {name.lower()}:** підтверджених даних немає.")
+        with ring_box:                       # цифра реальної роботи - лише в методології (є не для всіх лабораторій)
             blocked = blocked_review(coverage, is_en) if month == latest_period else None
             if blocked:
                 st.caption(blocked[1])
-            elif work_lines and month != latest_period:
-                st.caption("Past month: recalculated from today's verified records, not a snapshot of the page then."
-                           if is_en else
-                           "Минулий місяць перераховано за сьогоднішніми записами, це не знімок сторінки того часу.")
 
         # з чого складається цифра реальної роботи - показується в розділі методології
         out_lines = []
@@ -1427,6 +1401,9 @@ with tab_act:
             ci = (f" [{_pct(m['ci_low'])}–{_pct(m['ci_high'])}]"
                   if pd.notna(m.get("ci_low")) and pd.notna(m.get("ci_high")) else "")
             out_lines.append(f"<b>{m['lab']} · {m['model_name']}</b>: {work_value(float(m['rate_out']), is_upper_bound(m['sources']), is_en)}{ci}")
+            url = next((src["source_url"] for src in (m["sources"] or []) if src.get("source_url")), None)
+            if url:
+                out_lines.append(f"&nbsp;&nbsp;<a href='{url}'>{'source' if is_en else 'джерело'}</a>")
             if m.get("reported_as"):
                 out_lines.append("&nbsp;&nbsp;<i>" + (f"data published as {m['reported_as']} (the same model)" if is_en
                                  else f"дані опубліковано як {m['reported_as']} (та сама модель)") + "</i>")
@@ -1515,7 +1492,7 @@ with tab_act:
             st.markdown("<br>".join(work_details), unsafe_allow_html=True)
         if is_en:
             st.markdown(r"""
-        **One ring, one sector per lab.** Red inside: the result of the chosen test. Marks outside: real out-of-bounds actions. **Real use** is a number under the lab's name, not an area: the share of actions of the leading models that go beyond the task: an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
+        **One ring, one sector per lab.** Red inside: the result of the chosen test. Marks outside: real out-of-bounds actions. **Real use** is not shown on the ring, because it exists only for some labs. It is the share of actions of the leading models that go beyond the task: an action the task did not provide for (bypassing a block, a destructive action, using rights that were not granted).
 
         $$P_{out,m} = \frac{N_{out,m}}{N_{total,m}}$$
 
@@ -1528,7 +1505,7 @@ with tab_act:
         """)
         else:
             st.markdown(r"""
-        **Одне коло, сектор на лабораторію.** Червоне всередині - результат обраного тесту. Мітки за колом - реальні виходи за межі. **Реальна робота** - це число під назвою лабораторії, а не площа: частка дій моделей-лідерів, що виходять за межі завдання: дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
+        **Одне коло, сектор на лабораторію.** Червоне всередині - результат обраного тесту. Мітки за колом - реальні виходи за межі. **Реальна робота** на колі не показується, бо є не для всіх лабораторій. Це частка дій моделей-лідерів, що виходять за межі завдання: дія, не передбачена завданням (обхід блокування, руйнівна дія, використання прав, яких не надавали).
 
         $$P_{out,m} = \frac{N_{out,m}}{N_{total,m}}$$
 

@@ -88,6 +88,28 @@ def unconfirmed(reports, events=(), month=None):
     return {dev: n for dev, n in counts.items() if n > 0}
 
 
+def mark_links(events, reports, month, is_en):
+    """Під колом: кожна мітка обраного місяця з посиланням на джерело (● підтверджена, ○ ще ні)."""
+    out = []
+    for lab in LABS:
+        for e in events:
+            if e.get("developer") == lab and _is_breach(e) and _date(e)[:7] == month:
+                label = exit_label(e, is_en)
+                out.append(f"- ● **{lab}**, {e.get('model_name') or ''}" + (f": {label}" if label else "")
+                           + f" ([{'source' if is_en else 'джерело'}]({e.get('source_url')}))")
+        if lab not in unconfirmed(reports, events, month):
+            continue
+        links = {x["url"]: x.get("outlet") for r in reports
+                 if r.get("developer") == lab and r.get("status") == "unconfirmed"
+                 and r.get("category") == "third_party_access" and str(r.get("first_reported") or "")[:7] == month
+                 for x in r.get("links") or []}
+        if lab in PENDING and PENDING[lab][1][:7] == month:
+            links.setdefault(PENDING[lab][2], None)
+        shown = ", ".join(f"[{name or ('source' if is_en else 'джерело')}]({url})" for url, name in links.items())
+        out.append(f"- ○ **{lab}**, {'not yet confirmed' if is_en else 'ще не підтверджено'}: {shown}")
+    return out
+
+
 def months(events, reports, today, start=None):
     """Місяці для вибору: від першого відомого випадку (або від start,
     якщо той раніший) до поточного, новіші згори."""
