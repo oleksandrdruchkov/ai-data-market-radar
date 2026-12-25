@@ -43,4 +43,5 @@ def test_simple_figure_adds_compute_line_to_last_known_point():
     assert len(fig.data) == 4 and list(fig.data[2].y) == [1.0, 490000.0]
     assert pd.Timestamp(fig.data[2].x[-1]) == pd.Timestamp("2026-09-03")
     assert fig.layout.yaxis.range[1] > 5.69
-    assert "обчислень" in legend_html(trend(), line, False)
+    html = legend_html(trend(), line, False)
+    assert "Витрати на навчання" in html and "Що вміє" in html

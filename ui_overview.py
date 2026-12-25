@@ -439,17 +439,20 @@ def simple_figure(trend: pd.DataFrame, unit: float, is_en: bool, compute: pd.Ser
 
 
 def legend_html(trend: pd.DataFrame, compute: pd.Series, is_en: bool) -> str:
-    """Дві строки над графіком: що означає кожна лінія і де вона зараз."""
-    rows = [(C_COMPUTE, compute.iloc[-1], _t(is_en, "training compute", "обчислень на навчання моделі"))]
+    """Дві строки над графіком простими словами: скільки витратили і що отримали."""
+    n = count_text(compute.iloc[-1])
+    rows = [(C_COMPUTE, _t(is_en, "Training cost", "Витрати на навчання"),
+             _t(is_en, f"≈ {n}× more computing was used", f"комп'ютерних обчислень пішло у ≈ {n} разів більше"))]
     if not trend.empty:
-        est = bool(trend["estimate"].iloc[-1])
-        rows.append((C_AUTONOMY, trend["units"].iloc[-1],
-                     _t(is_en, "longer tasks", "довші завдання під силу")
-                     + (_t(is_en, " (estimate)", " (оцінка)") if est else "")))
+        n = count_text(trend["units"].iloc[-1])
+        est = _t(is_en, " (estimate)", " (оцінка)") if bool(trend["estimate"].iloc[-1]) else ""
+        rows.append((C_AUTONOMY, _t(is_en, "What it can do", "Що вміє"),
+                     _t(is_en, f"does tasks that take a person ≈ {n}× more time",
+                        f"виконує завдання, на які людині треба у ≈ {n} разів більше часу") + est))
     return "".join(
-        f"<div style='display:flex; gap:8px; align-items:center; font-size:0.9rem; color:#0f172a;'>"
-        f"<span style='width:20px; height:4px; background:{c}; flex:none'></span>"
-        f"<span><b>≈ {count_text(v)}×</b> {text}</span></div>" for c, v, text in rows)
+        f"<div style='display:flex; gap:8px; align-items:flex-start; font-size:0.9rem; color:#0f172a; margin:2px 0;'>"
+        f"<span style='width:20px; height:4px; margin-top:0.55em; background:{c}; flex:none'></span>"
+        f"<span><b>{head}:</b> {text}</span></div>" for c, head, text in rows)
 
 
 def short_name(name: str) -> str:
@@ -657,13 +660,13 @@ def render_growth(sb, is_en: bool) -> None:
     has_compute = not compute_line(data.get("compute")).empty
     title = (_t(is_en, "How fast it grows: autonomy, AI specialists and money",
                 "Як швидко зростає: автономність, фахівці ШІ і гроші") if detailed else
-             (_t(is_en, "Models grow, compute grows too", "Моделі ростуть, обчислення теж") if has_compute else
+             (_t(is_en, "How much AI has grown since 2019", "Наскільки виріс ШІ з 2019 року") if has_compute else
               _t(is_en, "How many GPT-2s fit into the leading model", "Скільки GPT-2 вміщує модель-лідер")))
     title_slot.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin:6px 0 2px;'>"
                         + title + "</div>", unsafe_allow_html=True)
     if not detailed:
-        caption_slot.caption(_t(is_en, "How many times more than GPT-2 (2019). Each grid step is ten times more · hover or tap",
-                                "У скільки разів більше, ніж у GPT-2 (2019). Кожна поділка - у 10 разів більше · наведіть або торкніться")
+        caption_slot.caption(_t(is_en, "Compared with GPT-2, a 2019 model. Each grid step up means ten times more.",
+                                "Порівняння з GPT-2, моделлю 2019 року. Кожна поділка вгору означає ще в 10 разів більше.")
                              if has_compute else
                              _t(is_en, "General trend since 2019: how many times bigger a task the leading model can do than GPT-2. Newest part is an estimate · hover or tap",
                                 "Загальна тенденція з 2019 року: у скільки разів більше завдання під силу моделі-лідеру, ніж GPT-2. Найсвіжіша частина - оцінка · наведіть або торкніться"))
@@ -682,10 +685,10 @@ def render_growth(sb, is_en: bool) -> None:
             show_chart(simple_figure(trend, unit, is_en, compute))
             if not compute.empty:
                 st.caption(_t(is_en,
-                              f"Compute: last known record {compute.index[-1]:%m.%Y} (Epoch AI, CC BY 4.0). Many new "
-                              "models do not disclose it, so this line is a lower bound.",
-                              f"Обчислення: останній відомий рекорд - {compute.index[-1]:%m.%Y} (Epoch AI, CC BY 4.0). "
-                              "Багато нових моделей їх не оприлюднюють, тому ця лінія - нижня межа."))
+                              "Each orange step is a new record. Companies do not always disclose the data, so the "
+                              "real spending may be higher. Source: Epoch AI (CC BY 4.0).",
+                              "Кожна помаранчева сходинка означає новий рекорд. Компанії не завжди розкривають дані, "
+                              "тому насправді витрати можуть бути більшими. Джерело: Epoch AI (CC BY 4.0)."))
         note = trend_note(is_en, estimate_range(trend, data["eci"], per_doubling), per_doubling, pairs, corrected)
         note += aa_note(data.get("aa"), backup, is_en)
         render_how(data, leaders, top, is_en, note, tie_note=False)
