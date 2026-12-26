@@ -68,13 +68,17 @@ def test_one_topic_random_but_repeatable():
     assert len({tuple(b.pick_topics(i).values()) for i in range(40)}) > 15
 
 
-def test_daily_topics_alternate_sets_without_repeats():
-    first = date.fromordinal(len(b.AI_ONLY) * 3 * 74_000 + 2)  # початок кола набору "I"
-    days = [b.topics_for_day(first + timedelta(days=i)) for i in range(len(b.AI_ONLY) * 3)]
+def test_daily_topics_problems_every_other_day_without_repeats():
+    first = date(2026, 12, 27)
+    days = [b.topics_for_day(first + timedelta(days=i)) for i in range(400)]
     assert all(len(d) == 1 for d in days)
     keys = [next(iter(d)) for d in days]
-    assert [k[0] for k in keys[:3]] == ["I", "N", "L"]
-    assert len(set(keys[::3])) == len(b.AI_ONLY)
+    assert all(k[0] == "P" for k in keys[::2]) and not any(k[0] == "P" for k in keys[1::2])
+    assert {k[0] for k in keys[1:7:2]} == {"N", "L", "I"}
+    for prefix, pool in b.SETS:
+        mine = [k for k in keys if k[0] == prefix]
+        start = next(i for i in range(len(mine)) if len(set(mine[i:i + len(pool)])) == len(pool))
+        assert start < len(pool)
 
 
 def test_save_writes_one_row_per_model_and_topic(tmp_path, monkeypatch):
