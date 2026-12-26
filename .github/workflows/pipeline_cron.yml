@@ -83,7 +83,7 @@ jobs:
 
       - name: Artificial Analysis Intelligence Index (запасне джерело; sql/051)
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
+        timeout-minutes: 15   # ~830 записів по одному: понад 5 хв
         env:
           ARTIFICIAL_ANALYSIS_API_KEY: ${{ secrets.ARTIFICIAL_ANALYSIS_API_KEY }}
         run: python -m collectors.aa_index
