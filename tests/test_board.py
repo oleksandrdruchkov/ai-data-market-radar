@@ -81,6 +81,35 @@ def test_daily_topics_problems_every_other_day_without_repeats():
         assert start < len(pool)
 
 
+def test_discussed_topic_is_not_repeated():
+    day = date(2026, 12, 26)
+    (key, title), = b.topics_for_day(day).items()
+    (other, fresh), = b.topics_for_day(day, [title]).items()
+    assert other != key and other[0] == key[0] and fresh != title
+    pool = dict(b.SETS)[key[0]]
+    assert b.topics_for_day(day, list(pool)) == {key: title}  # усі вже були - знову за чергою
+
+
+def test_daily_run_skips_topic_from_history(tmp_path, monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "x")
+    day = date(2026, 12, 26)
+    title, = b.topics_for_day(day).values()
+    saved = []
+
+    class Db:
+        def select(self, table, columns, eq):
+            return [{"run_id": "2026-12-25-doshka", "detail": json.dumps({"title": title})}]
+
+        def rpc(self, fn, params):
+            return None
+
+        def upsert(self, table, rows, on_conflict):
+            saved.extend(rows)
+    ask = fake(lambda name, content: "репліка")
+    assert b.main(["--daily", "--save", "--out", str(tmp_path)], ask=ask, db=Db(), today=day) == 0
+    assert json.loads(saved[-1]["detail"])["title"] != title
+
+
 def test_save_writes_one_row_per_model_and_topic(tmp_path, monkeypatch):
     monkeypatch.setenv("NVIDIA_API_KEY", "x")
     saved = []

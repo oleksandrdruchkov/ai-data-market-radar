@@ -125,8 +125,10 @@ SHORTEN = ("У твоїй відповіді {n} символів, а межа -
 SUMMARY = "Розмову завершено. Напиши людині, яка її організувала, короткий підсумок: про що говорили і що зроблено."
 
 
-def topics_for_day(day: date) -> dict:
-    """Одна тема на день: "P" через день, між ними по черзі інші набори. Кожен набір - без повторів."""
+def topics_for_day(day: date, used: tuple | list = ()) -> dict:
+    """Одна тема на день: "P" через день, між ними по черзі інші набори. Кожен набір - без повторів.
+    used - назви вже обговорених тем: береться перша за чергою з тих, що звучали найрідше, тож зміна
+    розкладу чи наборів не повертає недавню тему."""
     half, other = divmod(day.toordinal(), 2)
     if other:  # непарні за порядковим номером дні - проблеми самих моделей
         turn, which = half, len(SETS) - 1
@@ -136,7 +138,17 @@ def topics_for_day(day: date) -> dict:
     cycle, pos = divmod(turn, len(pool))
     order = list(range(len(pool)))
     random.Random(f"{prefix}{cycle}").shuffle(order)
-    return {f"{prefix}{order[pos] + 1}": pool[order[pos]]}
+    i = min(order[pos:] + order[:pos], key=lambda n: used.count(pool[n]))
+    return {f"{prefix}{i + 1}": pool[i]}
+
+
+def used_titles(db, run_id: str) -> list[str]:
+    """Теми попередніх розмов. Сьогоднішню не враховуємо: повторний запуск за день бере ту саму тему."""
+    out = []
+    for row in db.select("fct_eval_pilot_results", "run_id,detail", eq={"test": "board", "model": "board"}):
+        if row["run_id"] < run_id:
+            out.append(json.loads(row["detail"]).get("title"))
+    return out
 
 
 def rows(t: dict, players: dict, run_id: str) -> list[dict]:
@@ -391,7 +403,8 @@ def main(argv=None, ask=chat, db=None, today: date | None = None) -> int:
     ap.add_argument("--save", action="store_true", help="записати репліки в закриту таблицю")
     args = ap.parse_args(argv)
     today = today or datetime.now(timezone.utc).date()
-    if args.daily and args.seed is None:
+    by_date = args.daily and args.seed is None
+    if by_date:
         seed, topics = today.toordinal(), topics_for_day(today)
     else:
         seed = random.randrange(1_000_000) if args.seed is None else args.seed
@@ -412,6 +425,11 @@ def main(argv=None, ask=chat, db=None, today: date | None = None) -> int:
     run_id, lost = f"{today.isoformat()}-doshka", 0
     os.makedirs(args.out, exist_ok=True)
     talks: list[dict] = []
+    if args.save and by_date:
+        try:
+            topics = topics_for_day(today, used_titles(db, run_id))
+        except Exception as e:  # без історії - тема за розкладом
+            print(f"історія тем: не прочитано ({type(e).__name__})", flush=True)
     if args.save:
         try:
             answer_human(db, players, ask, run_id)
