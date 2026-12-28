@@ -59,6 +59,11 @@ def test_current_month_is_estimate_and_lab_waits():
     assert w["lab"] == "OpenAI" and w["waiting_days"] == 10 and w["model"] == "x" and w["median_interval"] == 59
 
 
+def test_gap_is_named_after_the_model_that_set_the_record():
+    ivs = intervals({"OpenAI": [(date(2025, 1, 1), 100.0, "old"), (date(2025, 3, 1), 105.0, "new")]})
+    assert ivs[0]["model"] == "new" and ivs[0]["days"] == 59
+
+
 def test_rolling_medians_are_monthly_and_end_today():
     from metrics.release_cadence import median_interval, rolling_medians
     ivs = ([{"lab": "A", "end": date(2025, 2, d), "days": 40 + d} for d in range(1, 11)]

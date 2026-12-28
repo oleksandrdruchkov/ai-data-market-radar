@@ -103,10 +103,10 @@ def intervals(recs: dict[str, list[tuple[date, float, str]]]) -> list[dict]:
     """Інтервали між сусідніми рекордами однієї лабораторії; початок не раніше SERIES_START."""
     out = []
     for lab, rs in recs.items():
-        for (d0, v0, _), (d1, v1, _) in zip(rs[:-1], rs[1:]):
+        for (d0, v0, _), (d1, v1, name) in zip(rs[:-1], rs[1:]):
             if d0 < SERIES_START:
                 continue
-            out.append({"lab": lab, "start": d0, "end": d1, "days": max((d1 - d0).days, 1), "gain": v1 - v0})
+            out.append({"lab": lab, "start": d0, "end": d1, "days": max((d1 - d0).days, 1), "gain": v1 - v0, "model": name})
     return out
 
 
