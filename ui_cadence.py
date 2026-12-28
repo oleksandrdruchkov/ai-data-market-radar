@@ -57,11 +57,15 @@ def build_figure(ivs: list[dict], rolling: list[dict], is_en: bool) -> go.Figure
         fig.add_trace(go.Scatter(
             x=[i["end"] for i in mine], y=[i["days"] for i in mine], mode="lines+markers", name=lab,
             line=dict(color=LAB_COLORS.get(lab, "#64748b"), width=1.5), marker=dict(size=6),
-            hovertemplate="%{x|%d.%m.%Y}<br>" + lab + "<br>%{y} " + days + "<extra></extra>"), row=1, col=1)
+            customdata=[i["model"] for i in mine],
+            hovertemplate="<b>%{customdata}</b><br>" + lab + "<br>%{x|%d.%m.%Y}<br>%{y} " + days + "<extra></extra>"),
+            row=1, col=1)
     fig.add_trace(go.Scatter(
         x=[i["end"] for i in ivs], y=[i["days"] for i in ivs], mode="markers", name=_t(is_en, "one gap", "один інтервал"), legend="legend2",
         marker=dict(size=5, color="#94a3b8", opacity=0.7),
-        hovertemplate="%{x|%d.%m.%Y}<br>%{y} " + days + "<extra></extra>"), row=2, col=1)
+        customdata=[[i["model"], i["lab"]] for i in ivs],
+        hovertemplate="<b>%{customdata[0]}</b><br>%{customdata[1]}<br>%{x|%d.%m.%Y}<br>%{y} " + days + "<extra></extra>"),
+        row=2, col=1)
     if rolling:
         fig.add_trace(go.Scatter(
             x=[h["end"] for h in rolling], y=[h["median"] for h in rolling], mode="lines+markers",
@@ -139,10 +143,10 @@ def render_cadence(sb, is_en: bool) -> None:
     show_chart(fig)
     st.caption(_t(is_en, "a: each lab's days since its own previous record. b: all seven labs together; the line is, at each month end "
                          f"(the last point is today), the median of the gaps that ended in the previous 6 months, shown when there are at least {rc.MIN_INTERVALS['median']} gaps. "
-                         "Neighbouring points share most of their gaps.",
+                         "Neighbouring points share most of their gaps. Tap a dot to see the model that set the record.",
                   "a: скільки днів минуло від попереднього рекорду тієї самої лабораторії. b: усі сім лабораторій разом; лінія - на кінець кожного місяця "
                   f"(остання точка - сьогодні) медіана інтервалів, що завершились за попередні 6 місяців; показується, коли їх не менше {rc.MIN_INTERVALS['median']}. "
-                  "Сусідні точки мають більшість інтервалів спільними."))
+                  "Сусідні точки мають більшість інтервалів спільними. Торкніться точки, щоб побачити модель, яка встановила рекорд."))
 
     rows = rc.lab_waits(models, today)
     if rows:
