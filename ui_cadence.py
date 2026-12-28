@@ -148,7 +148,7 @@ def render_cadence(sb, is_en: bool) -> None:
                   f"(остання точка - сьогодні) медіана інтервалів, що завершились за попередні 6 місяців; показується, коли їх не менше {rc.MIN_INTERVALS['median']}. "
                   "Сусідні точки мають більшість інтервалів спільними. Торкніться точки, щоб побачити модель, яка встановила рекорд."))
 
-    rows = rc.lab_waits(models, today)
+    rows = sorted(rc.lab_waits(models, today), key=lambda r: str(r["last_record"]), reverse=True)  # найновіші вгорі
     if rows:
         table = pd.DataFrame([{
             _t(is_en, "Lab", "Лабораторія"): r["lab"],
