@@ -4,7 +4,7 @@ ui_cadence.py
 
 Рекорд: модель, що перевищила найкращий ECI своєї лабораторії більш ніж на 1 пункт (metrics/release_cadence.py).
 Два числа з межами (медіанний інтервал за 6 місяців, у скільки разів на рік скорочуються інтервали), приріст
-найкращого ECI за рік, графік з двох панелей одна під одною (a: інтервали по лабораторіях, b: усі сім разом і медіана за півріччя) і таблиця
+найкращого ECI за рік, графік з двох панелей одна під одною (a: інтервали по лабораторіях, b: усі сім разом і ковзна медіана за 6 місяців) і таблиця
 лабораторій. Числа беруться з fct_metric_values; поки там порожньо (збір ще не запускався), рахуються на льоту з тих самих
 моделей тією самою функцією. Лише читання: ряди рахує metrics.release_cadence.
 Прогноз дати наступного рекорду на сторінку навмисно не винесено: його точність на історії невелика (див. документ проєкту).
@@ -47,7 +47,7 @@ def metrics_html(items: list[tuple[str, str, str]]) -> str:
     return f"<div style='max-width:560px; margin:2px 0 8px;'>{rows}</div>"
 
 
-def build_figure(ivs: list[dict], halves: list[dict], is_en: bool) -> go.Figure:
+def build_figure(ivs: list[dict], rolling: list[dict], is_en: bool) -> go.Figure:
     days = _t(is_en, "days", "дн")
     fig = make_subplots(rows=2, cols=1, vertical_spacing=0.2, subplot_titles=(
         _t(is_en, "a · by lab", "a · по лабораторіях"),
@@ -62,12 +62,13 @@ def build_figure(ivs: list[dict], halves: list[dict], is_en: bool) -> go.Figure:
         x=[i["end"] for i in ivs], y=[i["days"] for i in ivs], mode="markers", name=_t(is_en, "one gap", "один інтервал"), legend="legend2",
         marker=dict(size=5, color="#94a3b8", opacity=0.7),
         hovertemplate="%{x|%d.%m.%Y}<br>%{y} " + days + "<extra></extra>"), row=2, col=1)
-    if halves:
+    if rolling:
         fig.add_trace(go.Scatter(
-            x=[h["mid"] for h in halves], y=[h["median"] for h in halves], mode="lines+markers",
-            name=_t(is_en, "median per half-year", "медіана за півріччя"), legend="legend2", line=dict(color="#0f172a", width=3),
-            marker=dict(size=9, symbol="square", color="#0f172a"), customdata=[h["n"] for h in halves],
-            hovertemplate="%{x|%m.%Y}<br>%{y:.0f} " + days + _t(is_en, ", %{customdata} gaps", ", інтервалів: %{customdata}")
+            x=[h["end"] for h in rolling], y=[h["median"] for h in rolling], mode="lines+markers",
+            name=_t(is_en, "6-month rolling median", "ковзна медіана за 6 місяців"), legend="legend2",
+            line=dict(color="#dc2626", width=2.5), marker=dict(size=5, color="#dc2626"),
+            customdata=[h["n"] for h in rolling],
+            hovertemplate="%{x|%d.%m.%Y}<br>%{y:.0f} " + days + _t(is_en, ", %{customdata} gaps", ", інтервалів: %{customdata}")
                           + "<extra></extra>"), row=2, col=1)
     # панелі одна під одною (на телефоні поруч їм тісно); легенда кожної - одразу під нею
     fig.update_layout(height=820, margin=dict(l=48, r=10, t=30, b=50), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
@@ -133,13 +134,15 @@ def render_cadence(sb, is_en: bool) -> None:
 
     recs = rc.records_by_lab(models)
     ivs = rc.intervals(recs)
-    halves = rc.half_year_medians(ivs, today)
-    fig = build_figure(ivs, halves, is_en)
+    rolling = rc.rolling_medians(ivs, today)
+    fig = build_figure(ivs, rolling, is_en)
     show_chart(fig)
-    st.caption(_t(is_en, "a: each lab's days since its own previous record. b: all seven labs together; the line is the median of the gaps that ended in each complete half-year, shown when there are at least "
-                         f"{rc.MIN_INTERVALS['median']} gaps; the unfinished current half-year is not drawn.",
-                  "a: скільки днів минуло від попереднього рекорду тієї самої лабораторії. b: усі сім лабораторій разом; лінія - медіана інтервалів, що завершились у повному півріччі; показується, коли їх не менше "
-                  f"{rc.MIN_INTERVALS['median']}; неповне поточне півріччя не малюється."))
+    st.caption(_t(is_en, "a: each lab's days since its own previous record. b: all seven labs together; the line is, at each month end "
+                         f"(the last point is today), the median of the gaps that ended in the previous 6 months, shown when there are at least {rc.MIN_INTERVALS['median']} gaps. "
+                         "Neighbouring points share most of their gaps.",
+                  "a: скільки днів минуло від попереднього рекорду тієї самої лабораторії. b: усі сім лабораторій разом; лінія - на кінець кожного місяця "
+                  f"(остання точка - сьогодні) медіана інтервалів, що завершились за попередні 6 місяців; показується, коли їх не менше {rc.MIN_INTERVALS['median']}. "
+                  "Сусідні точки мають більшість інтервалів спільними."))
 
     rows = rc.lab_waits(models, today)
     if rows:
