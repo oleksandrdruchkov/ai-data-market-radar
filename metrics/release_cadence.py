@@ -155,20 +155,16 @@ def acceleration(ivs: list[dict], as_of: date) -> tuple[float, float, float, int
     return k, float(lo), float(hi), len(w)
 
 
-def half_year_medians(ivs: list[dict], today: date, min_n: int = MIN_INTERVALS["median"]) -> list[dict]:
-    """Медіана інтервалів, що завершились у півріччі, для ПОВНИХ півріч (неповне поточне не показується) і не менше min_n
-    інтервалів. Для графіка сторінки: x = середина півріччя."""
-    out = []
-    for year in range(SERIES_START.year, today.year + 1):
-        for first_month in (1, 7):
-            start = date(year, first_month, 1)
-            end = date(year, first_month + 5, 30 if first_month == 1 else 31)       # 30 червня / 31 грудня
-            if end >= today:
-                continue                                                           # півріччя ще не закінчилось
-            w = [i["days"] for i in ivs if start <= i["end"] <= end]
-            if len(w) >= min_n:
-                out.append({"start": start, "end": end, "mid": start + (end - start) / 2,
-                            "median": float(np.median(w)), "n": len(w)})
+def rolling_medians(ivs: list[dict], today: date, months: int = 6) -> list[dict]:
+    """Ковзна медіана для графіка: на кінець кожного місяця (поточний - на сьогодні) медіана інтервалів за попередні
+    months місяців. Те саме вікно й поріг, що в median_interval, тож остання точка збігається з числом угорі."""
+    out, month = [], month_start(SERIES_START)
+    while month <= today:
+        end = min(month_end(month), today)
+        r = median_interval(ivs, end, months)
+        if r:
+            out.append({"end": end, "median": r[0], "n": r[1]})
+        month = month_end(month) + timedelta(days=1)
     return out
 
 
