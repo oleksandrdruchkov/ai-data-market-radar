@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from core import BaseCollector, RawItem, Skip
 from core.db import iso, utcnow
 from collectors import system_cards as sc
+from metrics import model_names
 from collectors._card_verify import _contains_number, _squash, normalize
 
 PROMPT_VERSION = "boundary_v5"   # v5: ознаки реального виходу за межі (три умови, види П1-П7)
@@ -299,15 +300,13 @@ def date_ok(value: str | None, quote: str | None, text: str) -> str | None:
     return value if named else None
 
 
-def model_core(name: str) -> str:
+def model_core(name: str, developer: str = "") -> str:
     """«рання версія Claude Opus 4.6» і «an early checkpoint of Claude Opus 4.6» - та сама модель."""
-    n = re.sub(r"[^a-z0-9.]+", " ", (name or "").lower())
-    n = re.sub(r"\b(an?|early|checkpoint|snapshot|version|of|the|claude|openai)\b", " ", n)
-    return " ".join(n.split())
+    return model_names.canonical(name, developer)
 
 
 def _event_sig(e: dict) -> tuple:
-    return (e["developer"].lower(), model_core(e["model_name"]), e["category"], e["context"], e["real_systems"])
+    return (e["developer"].lower(), model_core(e["model_name"], e["developer"]), e["category"], e["context"], e["real_systems"])
 
 
 def _same_event(a: dict, b: dict) -> bool:
@@ -385,6 +384,25 @@ def check_coverage(c: dict, text: str, others: list[dict]) -> tuple[bool, dict, 
     if ok:
         log.append("цитату й числа знайдено в документі; друга модель згодна")
     return ok, clean, log
+
+
+def look_alike(e: dict, event_date: str | None, rows: list[dict], skip: int | None = None) -> int | None:
+    """Зарахований запис того самого розробника, типу й місяця, де модель, можливо, та сама під іншою назвою."""
+    month = (event_date or "")[:7]
+    for r in rows:
+        if (not r["verified"] or r["id"] == skip or r["category"] != e["category"]
+                or r["developer"].lower() != e["developer"].lower()):
+            continue
+        if month and r.get("event_date") and str(r["event_date"])[:7] != month:
+            continue
+        # модель без назви схожа на будь-яку: тримаємо лише коли обидві дати відомі (місяць той самий),
+        # інакше один такий запис без дати зупинив би всі наступні
+        if ((model_names.unnamed(e["model_name"]) or model_names.unnamed(r["model_name"]))
+                and not (month and r.get("event_date"))):
+            continue
+        if model_names.suspicious(e["model_name"], r["model_name"], e["developer"]):
+            return r["id"]
+    return None
 
 
 # ---------------- збирач ----------------
@@ -475,9 +493,13 @@ class BoundaryEvents(BaseCollector):
         for e in fact["first"]["events"]:
             ok, clean, log = check_event(e, text, fact["second"]["events"])
             same = [r for r in existing if r["developer"].lower() == e["developer"].lower()
-                    and model_core(r["model_name"]) == model_core(e["model_name"])
+                    and model_core(r["model_name"], e["developer"]) == model_core(e["model_name"], e["developer"])
                     and r["category"] == e["category"]]
             here = next((r for r in same if r["source_url"] == url and r["id"] not in taken), None)
+            alike = look_alike(e, clean["event_date"], existing, skip=here["id"] if here else None)
+            if ok and alike is not None and not (here and here["verified"]):
+                ok = False
+                log.append(f"{model_names.HELD} (подія id {alike}) - чекає рішення власника")
             if here:                                           # той самий документ: підтверджуємо наявний рядок
                 taken.add(here["id"])
                 if ok and not here["verified"] and here["verified_by"] is None:
@@ -485,6 +507,8 @@ class BoundaryEvents(BaseCollector):
                     self.db.update(table, {**fill, "verified": True, "verified_by": "auto", "quote": e["quote"],
                                            "verification_log": log}, eq={"id": here["id"]})
                     saved += 1
+                elif not ok and not here["verified"] and here["verified_by"] is None and alike is not None:
+                    self.db.update(table, {"verification_log": log}, eq={"id": here["id"]})
                 elif ok and here["verified"] and here.get("performed") is None:     # старий запис: дописати ознаки
                     self.db.update(table, {k: clean[k] for k in EXIT_FIELDS}, eq={"id": here["id"]})
                     saved += 1

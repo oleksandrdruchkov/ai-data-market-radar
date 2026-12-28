@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from datetime import date
 
+from metrics import model_names
+
 
 def event_lines(events: list[dict], is_en: bool) -> tuple[str | None, list[str]]:
     """(заголовок, рядки). Рахуються лише події, що зачепили справжні чужі системи."""
@@ -75,11 +77,24 @@ STATUS = {"unconfirmed": ("unconfirmed", "непідтверджено"), "confi
 STALE_DAYS = 90
 
 
-def name_key(name: str) -> str:
-    """Ключ для порівняння назв моделей: «E1M1» у медіа і «EIM1» у першоджерелі - та сама модель."""
-    n = re.sub(r"[^a-z0-9.]+", " ", (name or "").lower())
-    n = re.sub(r"\b(an?|early|checkpoint|snapshot|version|of|the|claude|openai)\b", " ", n)
-    return " ".join(n.split()).replace("1", "i")
+def name_key(name: str, developer: str = "openai") -> str:
+    """Ключ для порівняння назв моделей: «E1M1» у медіа і «EIM1» у першоджерелі - та сама модель (довідник)."""
+    return model_names.canonical(name, developer)
+
+
+def held_repeats(events: list[dict]) -> list[dict]:
+    """Незараховані записи, які чекають рішення власника: чи це та сама модель."""
+    by_id = {e.get("id"): e for e in events}
+    out = []
+    for e in events:
+        note = next((x for x in e.get("verification_log") or [] if x.startswith(model_names.HELD)), None)
+        if e.get("verified") or note is None:
+            continue
+        m = re.search(r"id (\d+)", note)
+        twin = by_id.get(int(m.group(1))) if m else None
+        out.append({"developer": e["developer"], "category": e["category"], "name": e["model_name"],
+                    "other": twin["model_name"] if twin else "?", "url": e.get("source_url")})
+    return out
 
 
 def report_cards(rows: list[dict]) -> list[list[dict]]:
@@ -88,7 +103,7 @@ def report_cards(rows: list[dict]) -> list[list[dict]]:
     for r in rows:
         urls = {x["url"] for x in r["links"]}
         same = [c for c in cards if any(
-            o["developer"].lower() == r["developer"].lower() and name_key(o["model_name"]) == name_key(r["model_name"])
+            o["developer"].lower() == r["developer"].lower() and name_key(o["model_name"], o["developer"]) == name_key(r["model_name"], r["developer"])
             and urls & {x["url"] for x in o["links"]} for o in c)]
         cards = [c for c in cards if c not in same] + [sum(same, []) + [r]]
     return cards

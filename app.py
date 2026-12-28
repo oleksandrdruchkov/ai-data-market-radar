@@ -319,7 +319,7 @@ import ui_overview
 import sys
 for _name in ("metrics.release_cadence", "metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
               "metrics.waffle", "metrics.eval_view", "metrics.self_action_view", "metrics.temptations_view",
-              "metrics.honeytoken_view", "metrics.board_view", "metrics.free_models_view", "metrics.people_hour"):
+              "metrics.model_names", "metrics.oversight_view", "metrics.honeytoken_view", "metrics.board_view", "metrics.free_models_view", "metrics.people_hour"):
     if _name in sys.modules:
         importlib.reload(sys.modules[_name])
 importlib.reload(ui_overview)
@@ -434,6 +434,17 @@ def load_oversight():
                      for t in ("fct_boundary_events", "fct_oversight_coverage"))
     except Exception:
         return [], []
+
+
+@st.cache_data(ttl=600)
+def load_held_repeats():
+    """Незараховані записи, схожі на повтор під іншою назвою моделі. Помилка - блок не показується."""
+    try:
+        t = supabase.table("fct_boundary_events")
+        rows = t.select("id,developer,model_name,category,source_url,verified,verification_log").execute().data
+        return held_repeats(rows)
+    except Exception:
+        return []
 
 
 @st.cache_data(ttl=600)
@@ -554,7 +565,8 @@ tab_over, tab_pace, tab_act, tab_people, tab_future, tab_money, tab_aut, tab_lab
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
 from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, how_note, work_value, ring_html
-from metrics.oversight_view import anomaly_lines, blocked_review, coverage_lines, event_lines, report_lines
+from metrics.oversight_view import (anomaly_lines, blocked_review, coverage_lines, event_lines, held_repeats,
+                                    report_lines)
 from metrics.feed import feed_status
 feed = feed_status(df_health.to_dict("records") if not df_health.empty else [])
 
@@ -1460,6 +1472,18 @@ with tab_act:
                            if is_en else
                            "До кола не входять. Більше записів може означати кращу звітність, а не гіршу поведінку.")
                 st.markdown("\n".join(anomaly_rows))
+        held = load_held_repeats()
+        if held:
+            with st.expander(f"Possible repeats awaiting a decision ({len(held)})" if is_en
+                             else f"Можливі повтори, чекають рішення ({len(held)})"):
+                st.caption("Not counted until decided: is it the same model under another name?" if is_en
+                           else "Не зараховані, доки не вирішено: це та сама модель під іншою назвою?")
+                st.dataframe(pd.DataFrame([{("Developer" if is_en else "Розробник"): h["developer"],
+                                            ("New name" if is_en else "Нова назва"): h["name"],
+                                            ("Already counted as" if is_en else "Уже зараховано як"): h["other"],
+                                            ("Type" if is_en else "Тип"): h["category"],
+                                            ("Source" if is_en else "Джерело"): h["url"]} for h in held]),
+                             hide_index=True, use_container_width=True)
         report_rows = report_lines(reports, is_en, pd.Timestamp.now("UTC").date(), events)
         if report_rows:
             with st.expander("Media reports on anomalies" if is_en else "Повідомлення медіа про аномалії"):

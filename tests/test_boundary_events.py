@@ -205,3 +205,10 @@ def test_exit_fields_need_both_models():
     full = dict(performed=True, permitted=False, real_effect=True, exit_types=["P1", "P6"])
     _, clean, _ = be.check_event(event(**full), NORM, [event(**{**full, "exit_types": ["P1"], "real_effect": None})])
     assert clean["performed"] is True and clean["real_effect"] is None and clean["exit_types"] == ["P1"]
+
+
+def test_hyphen_or_space_does_not_make_another_model():
+    from collectors.boundary_events import model_core
+    assert model_core("EIM-1") == model_core("EIM1") == model_core("EIM 1")
+    assert model_core("GPT-5.6 Sol") == model_core("GPT 5.6 Sol")
+    assert model_core("EIM1") != model_core("EIM2") and model_core("GPT-5") != model_core("GPT-5.6")
