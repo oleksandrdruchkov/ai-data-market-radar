@@ -4,7 +4,7 @@ ui_cadence.py
 
 Рекорд: модель, що перевищила найкращий ECI своєї лабораторії більш ніж на 1 пункт (metrics/release_cadence.py).
 Два числа з межами (медіанний інтервал за 6 місяців, у скільки разів на рік скорочуються інтервали), приріст
-найкращого ECI за рік, графік з двох панелей (a: інтервали по лабораторіях, b: усі сім разом і медіана за півріччя) і таблиця
+найкращого ECI за рік, графік з двох панелей одна під одною (a: інтервали по лабораторіях, b: усі сім разом і медіана за півріччя) і таблиця
 лабораторій. Числа беруться з fct_metric_values; поки там порожньо (збір ще не запускався), рахуються на льоту з тих самих
 моделей тією самою функцією. Лише читання: ряди рахує metrics.release_cadence.
 Прогноз дати наступного рекорду на сторінку навмисно не винесено: його точність на історії невелика (див. документ проєкту).
@@ -33,6 +33,50 @@ def last_value(df: pd.DataFrame) -> dict | None:
     if df is None or df.empty:
         return None
     return df.sort_values("period_start").iloc[-1].to_dict()
+
+
+def metrics_html(items: list[tuple[str, str, str]]) -> str:
+    """(назва, значення, межі) - по рядку на показник."""
+    rows = "".join(
+        "<div style='display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:5px 0; "
+        "border-bottom:1px solid #e2e8f0;'>"
+        f"<span style='font-size:0.88rem; color:#475569;'>{name}</span>"
+        f"<span style='white-space:nowrap; font-size:1.1rem; font-weight:700; color:#0f172a;'>{value}"
+        + (f" <span style='font-size:0.75rem; font-weight:400; color:#94a3b8;'>({extra})</span>" if extra else "")
+        + "</span></div>" for name, value, extra in items)
+    return f"<div style='max-width:560px; margin:2px 0 8px;'>{rows}</div>"
+
+
+def build_figure(ivs: list[dict], halves: list[dict], is_en: bool) -> go.Figure:
+    days = _t(is_en, "days", "дн")
+    fig = make_subplots(rows=2, cols=1, vertical_spacing=0.2, subplot_titles=(
+        _t(is_en, "a · by lab", "a · по лабораторіях"),
+        _t(is_en, "b · all together", "b · усі разом")))
+    for lab in sorted({i["lab"] for i in ivs}):
+        mine = sorted((i for i in ivs if i["lab"] == lab), key=lambda i: i["end"])
+        fig.add_trace(go.Scatter(
+            x=[i["end"] for i in mine], y=[i["days"] for i in mine], mode="lines+markers", name=lab,
+            line=dict(color=LAB_COLORS.get(lab, "#64748b"), width=1.5), marker=dict(size=6),
+            hovertemplate="%{x|%d.%m.%Y}<br>" + lab + "<br>%{y} " + days + "<extra></extra>"), row=1, col=1)
+    fig.add_trace(go.Scatter(
+        x=[i["end"] for i in ivs], y=[i["days"] for i in ivs], mode="markers", name=_t(is_en, "one gap", "один інтервал"), legend="legend2",
+        marker=dict(size=5, color="#94a3b8", opacity=0.7),
+        hovertemplate="%{x|%d.%m.%Y}<br>%{y} " + days + "<extra></extra>"), row=2, col=1)
+    if halves:
+        fig.add_trace(go.Scatter(
+            x=[h["mid"] for h in halves], y=[h["median"] for h in halves], mode="lines+markers",
+            name=_t(is_en, "median per half-year", "медіана за півріччя"), legend="legend2", line=dict(color="#0f172a", width=3),
+            marker=dict(size=9, symbol="square", color="#0f172a"), customdata=[h["n"] for h in halves],
+            hovertemplate="%{x|%m.%Y}<br>%{y:.0f} " + days + _t(is_en, ", %{customdata} gaps", ", інтервалів: %{customdata}")
+                          + "<extra></extra>"), row=2, col=1)
+    # панелі одна під одною (на телефоні поруч їм тісно); легенда кожної - одразу під нею
+    fig.update_layout(height=820, margin=dict(l=48, r=10, t=30, b=50), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+                      legend=dict(orientation="h", yref="paper", yanchor="top", y=0.56, x=0),
+                      legend2=dict(orientation="h", yref="container", yanchor="bottom", y=0, x=0), font=dict(size=11))
+    fig.update_yaxes(title_text=_t(is_en, "days", "днів"), title_standoff=6, automargin=True, gridcolor="#f1f5f9", rangemode="tozero")
+    fig.update_xaxes(gridcolor="#f1f5f9", matches="x", showticklabels=True)  # роки під обома, спільна вісь
+    fig.update_annotations(font=dict(size=12))
+    return fig
 
 
 def render_cadence(sb, is_en: bool) -> None:
@@ -66,55 +110,31 @@ def render_cadence(sb, is_en: bool) -> None:
         st.caption(_t(is_en, "Too few records for a typical gap yet.", "Рекордів ще замало для типового інтервалу."))
         return
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric(_t(is_en, "Typical gap between records, last 6 months", "Типовий інтервал між рекордами, останні 6 місяців"),
-              _t(is_en, f"{med['value']:.0f} days", f"{med['value']:.0f} дн"),
-              help=_t(is_en, f"Median over {int(med['denominator'])} gaps.", f"Медіана за {int(med['denominator'])} інтервалами."))
+    # три показники рядками: st.metric у колонках на телефоні стає стовпчиком на пів екрана
+    items = [(_t(is_en, "Typical gap between records, last 6 months", "Типовий інтервал між рекордами, 6 місяців"),
+              _t(is_en, f"{med['value']:.0f} days", f"{med['value']:.0f} дн"), "")]
+    notes = [_t(is_en, f"Typical gap: median over {int(med['denominator'])} gaps.",
+                f"Типовий інтервал: медіана за {int(med['denominator'])} інтервалами.")]
     if acc is not None:
-        c2.metric(_t(is_en, "Gaps shrink per year, times", "Інтервали скорочуються за рік, разів"),
-                  f"×{acc['value']:.2f}",
-                  help=_t(is_en, f"95% range {acc['lower_bound']:.2f}–{acc['upper_bound']:.2f}, {int(acc['denominator'])} gaps. "
-                                 "Slow and noisy: do not read changes of a few hundredths.",
-                          f"Межі 95%: {acc['lower_bound']:.2f}–{acc['upper_bound']:.2f}, {int(acc['denominator'])} інтервалів. "
-                          "Показник повільний і шумний: не читайте зміни в кілька соті."))
-        c2.caption(_t(is_en, f"range ×{acc['lower_bound']:.2f}–{acc['upper_bound']:.2f}",
-                      f"межі ×{acc['lower_bound']:.2f}–{acc['upper_bound']:.2f}"))
+        items.append((_t(is_en, "Gaps shrink per year", "Інтервали скорочуються за рік"), f"×{acc['value']:.2f}",
+                      f"{acc['lower_bound']:.2f}–{acc['upper_bound']:.2f}"))
+        notes.append(_t(is_en, f"Shrink per year: 95% range in brackets, {int(acc['denominator'])} gaps. "
+                               "Slow and noisy: do not read changes of a few hundredths.",
+                        f"Скорочення за рік: у дужках межі 95%, {int(acc['denominator'])} інтервалів. "
+                        "Показник повільний і шумний: не читайте зміни в кілька соті."))
     if gain is not None:
-        c3.metric(_t(is_en, "Best ECI gained in 12 months", "Найкращий ECI за 12 місяців"),
-                  _t(is_en, f"+{gain['value']:.1f} pts", f"+{gain['value']:.1f} пункта"),
-                  help=_t(is_en, "Records come faster, but the best model's gain per year stays about the same.",
-                          "Рекорди йдуть частіше, а приріст найкращої моделі за рік лишається приблизно однаковим."))
+        items.append((_t(is_en, "Best ECI gained in 12 months", "Приріст найкращого ECI за 12 місяців"),
+                      _t(is_en, f"+{gain['value']:.1f} pts", f"+{gain['value']:.1f} пункта"), ""))
+        notes.append(_t(is_en, "Records come faster, but the best model's gain per year stays about the same.",
+                        "Рекорди йдуть частіше, а приріст найкращої моделі за рік лишається приблизно однаковим."))
+    st.markdown(metrics_html(items), unsafe_allow_html=True)
+    with st.expander(_t(is_en, "What these numbers mean", "Що означають ці числа")):
+        st.caption("\n\n".join(notes))
 
     recs = rc.records_by_lab(models)
     ivs = rc.intervals(recs)
     halves = rc.half_year_medians(ivs, today)
-    days = _t(is_en, "days", "дн")
-    fig = make_subplots(rows=1, cols=2, column_widths=[0.56, 0.44], horizontal_spacing=0.09, subplot_titles=(
-        _t(is_en, "a · by lab", "a · по лабораторіях"),
-        _t(is_en, "b · all together", "b · усі разом")))
-    for lab in sorted({i["lab"] for i in ivs}):
-        mine = sorted((i for i in ivs if i["lab"] == lab), key=lambda i: i["end"])
-        fig.add_trace(go.Scatter(
-            x=[i["end"] for i in mine], y=[i["days"] for i in mine], mode="lines+markers", name=lab,
-            line=dict(color=LAB_COLORS.get(lab, "#64748b"), width=1.5), marker=dict(size=6),
-            hovertemplate="%{x|%d.%m.%Y}<br>" + lab + "<br>%{y} " + days + "<extra></extra>"), row=1, col=1)
-    fig.add_trace(go.Scatter(
-        x=[i["end"] for i in ivs], y=[i["days"] for i in ivs], mode="markers", name=_t(is_en, "one gap", "один інтервал"),
-        marker=dict(size=5, color="#94a3b8", opacity=0.7),
-        hovertemplate="%{x|%d.%m.%Y}<br>%{y} " + days + "<extra></extra>"), row=1, col=2)
-    if halves:
-        fig.add_trace(go.Scatter(
-            x=[h["mid"] for h in halves], y=[h["median"] for h in halves], mode="lines+markers",
-            name=_t(is_en, "median per half-year", "медіана за півріччя"), line=dict(color="#0f172a", width=3),
-            marker=dict(size=9, symbol="square", color="#0f172a"), customdata=[h["n"] for h in halves],
-            hovertemplate="%{x|%m.%Y}<br>%{y:.0f} " + days + _t(is_en, ", %{customdata} gaps", ", інтервалів: %{customdata}")
-                          + "<extra></extra>"), row=1, col=2)
-    # легенда прив'язана до низу всієї картки (а не до висоти графіка), щоб не накривати роки під віссю
-    fig.update_layout(height=440, margin=dict(l=48, r=10, t=40, b=100), paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-                      legend=dict(orientation="h", yref="container", yanchor="bottom", y=0, x=0), font=dict(size=11))
-    fig.update_yaxes(title_text=_t(is_en, "days", "днів"), title_standoff=6, automargin=True, gridcolor="#f1f5f9", rangemode="tozero")
-    fig.update_xaxes(gridcolor="#f1f5f9")
-    fig.update_annotations(font=dict(size=12))
+    fig = build_figure(ivs, halves, is_en)
     show_chart(fig)
     st.caption(_t(is_en, "a: each lab's days since its own previous record. b: all seven labs together; the line is the median of the gaps that ended in each complete half-year, shown when there are at least "
                          f"{rc.MIN_INTERVALS['median']} gaps; the unfinished current half-year is not drawn.",
