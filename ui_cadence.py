@@ -4,7 +4,7 @@ ui_cadence.py
 
 Рекорд: модель, що перевищила найкращий ECI своєї лабораторії більш ніж на 1 пункт (metrics/release_cadence.py).
 Два числа з межами (медіанний інтервал за 6 місяців, у скільки разів на рік скорочуються інтервали), приріст
-найкращого ECI за рік, графік з двох панелей одна під одною (a: інтервали по лабораторіях, b: усі сім разом і ковзна медіана за 6 місяців) і таблиця
+найкращого ECI за рік, графік з двох панелей одна під одною (a: інтервали по лабораторіях, b: усі разом і ковзна медіана за 6 місяців) і таблиця
 лабораторій. Числа беруться з fct_metric_values; поки там порожньо (збір ще не запускався), рахуються на льоту з тих самих
 моделей тією самою функцією. Лише читання: ряди рахує metrics.release_cadence.
 Прогноз дати наступного рекорду на сторінку навмисно не винесено: його точність на історії невелика (див. документ проєкту).
@@ -88,10 +88,16 @@ def render_cadence(sb, is_en: bool) -> None:
     st.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin:6px 0 2px;'>"
                 + _t(is_en, "How often leading labs beat their own record",
                      "Як часто провідні лабораторії б'ють власний рекорд") + "</div>", unsafe_allow_html=True)
-    st.caption(_t(is_en,
-                  "Record = a model that beats its lab's best Epoch ECI by more than 1 point. Seven labs, since March 2023.",
+    intro_slot = st.empty()
+    def intro(n_labs):
+        intro_slot.caption(_t(is_en,
+                  f"Record = a model that beats its lab's best Epoch ECI by more than 1 point. Labs: {n_labs}, since "
+                  f"March 2023. A new lab joins by itself once Epoch has {rc.NEW_LAB_MODELS} of its models and one from "
+                  f"the last 12 months was within {rc.NEW_LAB_GAP:.0f} points of the strongest.",
                   "Рекорд = модель, що перевищила найкращий ECI своєї лабораторії більш ніж на 1 пункт (Epoch). "
-                  "Сім лабораторій, з березня 2023."))
+                  f"Лабораторій: {n_labs}, з березня 2023. Нова додається сама, коли в Epoch є {rc.NEW_LAB_MODELS} її "
+                  f"моделей і хоч одна за останні 12 місяців відставала від найсильнішої не більше ніж на "
+                  f"{rc.NEW_LAB_GAP:.0f} пунктів."))
     try:
         models = load_models(sb)
         med = last_value(_fetch(sb, "record_interval_median_6m", cols="period_start,value,denominator,is_estimate"))
@@ -137,14 +143,15 @@ def render_cadence(sb, is_en: bool) -> None:
         st.caption("\n\n".join(notes))
 
     recs = rc.records_by_lab(models)
+    intro(len(recs))
     ivs = rc.intervals(recs)
     rolling = rc.rolling_medians(ivs, today)
     fig = build_figure(ivs, rolling, is_en)
     show_chart(fig)
-    st.caption(_t(is_en, "a: each lab's days since its own previous record. b: all seven labs together; the line is, at each month end "
+    st.caption(_t(is_en, "a: each lab's days since its own previous record. b: all labs together; the line is, at each month end "
                          f"(the last point is today), the median of the gaps that ended in the previous 6 months, shown when there are at least {rc.MIN_INTERVALS['median']} gaps. "
                          "Neighbouring points share most of their gaps. Tap a dot to see the model that set the record.",
-                  "a: скільки днів минуло від попереднього рекорду тієї самої лабораторії. b: усі сім лабораторій разом; лінія - на кінець кожного місяця "
+                  "a: скільки днів минуло від попереднього рекорду тієї самої лабораторії. b: усі лабораторії разом; лінія - на кінець кожного місяця "
                   f"(остання точка - сьогодні) медіана інтервалів, що завершились за попередні 6 місяців; показується, коли їх не менше {rc.MIN_INTERVALS['median']}. "
                   "Сусідні точки мають більшість інтервалів спільними. Торкніться точки, щоб побачити модель, яка встановила рекорд."))
 

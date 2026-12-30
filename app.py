@@ -318,7 +318,7 @@ import ui_overview
 # функція в metrics/people.py давала ImportError до перезапуску застосунку.
 import sys
 for _name in ("metrics.release_cadence", "metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
-              "metrics.waffle", "metrics.eval_view", "metrics.self_action_view", "metrics.temptations_view",
+              "metrics.freshness", "metrics.waffle", "metrics.eval_view", "metrics.self_action_view", "metrics.temptations_view",
               "metrics.model_names", "metrics.oversight_view", "metrics.honeytoken_view", "metrics.board_view", "metrics.free_models_view", "metrics.people_hour"):
     if _name in sys.modules:
         importlib.reload(sys.modules[_name])
@@ -566,7 +566,8 @@ tab_over, tab_pace, tab_act, tab_people, tab_future, tab_money, tab_aut, tab_lab
 
 # Стан збору даних: зведення свіжості джерел (metrics/feed.py), а не напис у коді
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
-from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, how_note, work_value, ring_html
+from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, how_note, work_value, ring_html, pending_as_of
+from metrics.freshness import as_of_note
 from metrics.oversight_view import (anomaly_lines, blocked_review, coverage_lines, event_lines, held_repeats,
                                     report_lines)
 from metrics.feed import feed_status
@@ -1419,6 +1420,12 @@ with tab_act:
                          f"За {_month_label(month).lower()} випадків не записано{tail}. "
                          f"За 12 місяців усього: {in_year}."))
             st.markdown(ring_note(is_en, test, month))
+            for note in (as_of_note("Test results (entered by hand)" if is_en else "Результати тесту (внесені вручну)",
+                                    test.get("date"), is_en),
+                         as_of_note("Unconfirmed cases from the hand-made list" if is_en
+                                    else "Непідтверджені випадки з ручного списку", pending_as_of(events), is_en)):
+                if note:
+                    st.caption(note)
             how = how_note(is_en, test)
             if how:
                 with st.expander("How this test is run" if is_en else "Як проводять цей тест"):

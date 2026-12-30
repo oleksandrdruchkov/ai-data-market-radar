@@ -33,6 +33,8 @@ from collectors.arxiv_counts import DIRECTIONS, GROUPS
 from metrics.people import people_growth
 from metrics.people_hour import line as people_hour_line
 
+from metrics.freshness import as_of_note
+
 BASE_MONTH = pd.Timestamp("2023-12-01")
 BASE_QUARTER_END = pd.Timestamp("2023-12-31")
 HYPERSCALERS = ("AMZN", "GOOGL", "META", "MSFT")
@@ -42,6 +44,7 @@ TIE_SHARE = 0.9
 # Стільки балів Epoch ECI відповідає подвоєнню T50 (METR): підгонка 24.12.2026 на 32 моделях
 # з обома оцінками (R² 0,98; типове відхилення в 1,3 раза). Потрібно лише для моделей без вимірів METR.
 ECI_PER_DOUBLING = 4.9                                  # запасне значення, якщо пар для підгонки замало
+METR_COMBINED_AS_OF = "2026-11-20"     # дата звіту METR, з якого вручну внесено T50_combined (sql/032)
 METR_RELIABLE_H = 16                                    # довші виміри METR називає ненадійними
 FIT_MIN_PAIRS = 8
 # Запасне джерело (Artificial Analysis) вмикається, коли найновіша модель в Epoch ECI на стільки днів
@@ -471,10 +474,16 @@ def how_counted(leaders: pd.DataFrame, measured_to: pd.Timestamp, top: dict | No
                 tie_note: bool = True) -> str:
     """Текст згортки "Як рахуємо"; усі числа й назви - з бази."""
     h = _t(is_en, "h", "год")
-    lines = [_t(is_en, f"**Leader now** is chosen by Epoch ECI. **Hours** are the longest task by METR (T50) "
-                "among measured models.",
-                "**Хто лідер зараз** визначає Epoch ECI. **Години** - це найдовше завдання за METR (T50) "
-                "серед виміряних моделей.")]
+    lines = []
+    if top:
+        missing = top["name"] not in set(leaders["model_name"])
+        lines += [_t(is_en,
+                     f"**Leader now by Epoch ECI** (a composite score, not hours): {top['name']} ({top['eci']:.1f}, "
+                     f"released {top['date']:%d.%m.%Y})" + ("; no METR hours yet." if missing else "."),
+                     f"**Зараз лідер за Epoch ECI** (зведений бал, не години): {top['name']} ({top['eci']:.1f}, "
+                     f"випуск {top['date']:%d.%m.%Y})" + ("; годин METR ще нема." if missing else ".")), ""]
+    lines.append(_t(is_en, "**Longest tasks among models measured by METR (T50):**",
+                    "**Найдовші завдання серед виміряних METR (T50):**"))
     for _, r in leaders.iterrows():
         line = f"- {r['model_name']}: {r['value_hours']:.1f} {h}"
         if pd.notna(r["ci_low"]) and pd.notna(r["ci_high"]):
@@ -493,13 +502,6 @@ def how_counted(leaders: pd.DataFrame, measured_to: pd.Timestamp, top: dict | No
                     f"METR does not measure every model, and does it irregularly.",
                     f"**Наскільки свіже:** найновіша виміряна METR модель вийшла {measured_to:%d.%m.%Y}. "
                     f"METR вимірює не всі моделі й нерегулярно."))
-    if top:
-        lines.append("")
-        lines.append(_t(is_en,
-                        f"**Second source, Epoch ECI (a composite score, not hours):** the top model today is "
-                        f"{top['name']} ({top['eci']:.1f}, released {top['date']:%d.%m.%Y}).",
-                        f"**Друге джерело, Epoch ECI (зведений бал, не години):** сьогодні найвище "
-                        f"{top['name']} ({top['eci']:.1f}, випуск {top['date']:%d.%m.%Y})."))
     return "\n".join(lines)
 
 
@@ -592,6 +594,8 @@ def render_how(data: dict, leaders: pd.DataFrame, top: dict | None, is_en: bool,
                tie_note: bool = True) -> None:
     if leaders.empty:
         return
+    st.caption(as_of_note(_t(is_en, "METR hours for new models (entered by hand)",
+                             "Години METR для нових моделей (внесені вручну)"), METR_COMBINED_AS_OF, is_en))
     with st.expander(_t(is_en, "How we count", "Як рахуємо")):
         measured_to = pd.to_datetime(data["combined"]["release_date"]).max()
         st.markdown((note + "\n\n" if note else "") + how_counted(leaders, measured_to, top, is_en, tie_note))

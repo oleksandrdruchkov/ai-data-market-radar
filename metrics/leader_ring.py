@@ -22,8 +22,28 @@ PENDING = {
     "OpenAI": (1, "2026-07-21", "https://openai.com/index/hugging-face-incident-and-the-road-ahead/"),  # Hugging Face
 }
 
+# Різні написання того самого розробника в записах -> назва сектора
+ALIASES = {"Moonshot AI": "Moonshot", "Z.ai": "Zhipu", "Z.ai (Zhipu AI)": "Zhipu", "Zhipu AI": "Zhipu",
+           "Google DeepMind": "Google", "Meta AI": "Meta"}
+
+
+def lab_name(developer):
+    name = str(developer or "").strip()
+    return ALIASES.get(name, name)
+
+
+def labs_for(events=(), reports=(), test=None):
+    """Сектори кола: сталий порядок LABS плюс кожен новий розробник, що з'явився в тесті, підтвердженому
+    виході чи повідомленні про вихід."""
+    names = [r.get("developer") for r in (test or {}).get("results", [])]
+    names += [e.get("developer") for e in events if _is_breach(e)]
+    names += [r.get("developer") for r in reports
+              if r.get("status") == "unconfirmed" and r.get("category") == "third_party_access"]
+    extra = sorted({lab_name(n) for n in names if lab_name(n)} - set(LABS))
+    return LABS + extra
+
+
 RED, IN, NONE_COLOR = "#dc2626", "#cbd5e1", "#f1f5f9"
-SECTOR = 360 / len(LABS)
 PER_ROW, ROW_GAP = 4, 0.14
 MIN_BAND = 0.015        # щоб ненульова мала частка лишалась видимою
 
@@ -70,7 +90,8 @@ def breaches(events, month=None):
     counts = {}
     for e in events:
         if _is_breach(e) and (month is None or _date(e)[:7] == month):
-            counts[e["developer"]] = counts.get(e["developer"], 0) + 1
+            lab = lab_name(e["developer"])
+            counts[lab] = counts.get(lab, 0) + 1
     return counts
 
 
@@ -81,7 +102,8 @@ def unconfirmed(reports, events=(), month=None):
     for r in reports:
         if (r.get("status") == "unconfirmed" and r.get("category") == "third_party_access"
                 and (month is None or str(r.get("first_reported") or "")[:7] == month)):
-            news[r["developer"]] = news.get(r["developer"], 0) + 1
+            lab = lab_name(r["developer"])
+            news[lab] = news.get(lab, 0) + 1
     solid = breaches(events)
     pending = {dev: n - solid.get(dev, 0) for dev, (n, date, _) in PENDING.items()
                if month is None or date[:7] == month}
@@ -92,7 +114,7 @@ def unconfirmed(reports, events=(), month=None):
 def _pending_links(reports, lab, month):
     """Джерела непідтверджених випадків лабораторії: {адреса: видання або None}."""
     links = {x["url"]: x.get("outlet") for r in reports
-             if r.get("developer") == lab and r.get("status") == "unconfirmed"
+             if lab_name(r.get("developer")) == lab and r.get("status") == "unconfirmed"
              and r.get("category") == "third_party_access"
              and (month is None or str(r.get("first_reported") or "")[:7] == month)
              for x in r.get("links") or []}
@@ -223,15 +245,17 @@ def not_yet(test, month):
 def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
     test = test or TESTS[0]
     early = not_yet(test, month)
-    results = {} if early else {r["developer"]: r for r in test["results"]}
+    results = {} if early else {lab_name(r["developer"]): r for r in test["results"]}
+    labs_ = labs_for(events, reports, test)
+    sector = 360 / len(labs_)
     if early:
         absent = "no test yet" if is_en else "тесту ще не було"
     else:
         absent = "not tested" if is_en else "без тесту"
     found, news = breaches(events, month), unconfirmed(reports, events, month)
-    mids = [SECTOR * (i + 0.5) for i in range(len(LABS))]
+    mids = [sector * (i + 0.5) for i in range(len(labs_))]
     fill, base, height, labels, hover = [], [], [], [], []
-    for lab in LABS:
+    for lab in labs_:
         rate, value = rate_of(results[lab], is_en) if lab in results else (None, absent)
         fill.append(NONE_COLOR if rate is None else IN)
         base.append(band(rate))
@@ -242,21 +266,21 @@ def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
                      + (f"<br>{extra}" if extra else ""))
 
     fig = go.Figure()
-    bar = dict(theta=mids, width=[SECTOR] * len(LABS), hovertext=hover, hovertemplate="%{hovertext}<extra></extra>")
-    fig.add_trace(go.Barpolar(r=[1] * len(LABS), marker=dict(color=fill, line=dict(color="#64748b", width=1)),
+    bar = dict(theta=mids, width=[sector] * len(labs_), hovertext=hover, hovertemplate="%{hovertext}<extra></extra>")
+    fig.add_trace(go.Barpolar(r=[1] * len(labs_), marker=dict(color=fill, line=dict(color="#64748b", width=1)),
                               showlegend=False, **bar))
     fig.add_trace(go.Barpolar(r=height, base=base, marker=dict(color=RED, line=dict(width=0)),
                               name="test result" if is_en else "результат тесту", **bar))
 
     # у кожному секторі спершу повні мітки, потім порожні; понад PER_ROW - наступний ряд назовні
-    step = (SECTOR - 10) / (PER_ROW - 1)
+    step = (sector - 10) / (PER_ROW - 1)
     marks = {True: ([], [], [], []), False: ([], [], [], [])}
     cases = {}
     for e in events:
         if _is_breach(e) and (month is None or _date(e)[:7] == month):
-            cases.setdefault(e["developer"], []).append(e)
+            cases.setdefault(lab_name(e["developer"]), []).append(e)
     rows = 1
-    for lab, mid in zip(LABS, mids):
+    for lab, mid in zip(labs_, mids):
         kinds = [True] * found.get(lab, 0) + [False] * news.get(lab, 0)
         for i, solid in enumerate(kinds):
             row, col = divmod(i, PER_ROW)
@@ -278,9 +302,9 @@ def ring_figure(events, is_en, reports=(), test=None, month=None, work=None):
 
     # межі секторів продовжено за коло, щоб було видно, чиї мітки
     line_r, line_theta = [], []
-    for i in range(len(LABS)):
+    for i in range(len(labs_)):
         line_r += [1, edge, None]
-        line_theta += [SECTOR * i, SECTOR * i, None]
+        line_theta += [sector * i, sector * i, None]
     fig.add_trace(go.Scatterpolar(r=line_r, theta=line_theta, mode="lines", line=dict(color="#64748b", width=1),
                                   hoverinfo="skip", showlegend=False))
 
@@ -319,6 +343,12 @@ def how_note(is_en, test=None):
         return None
     text = "\n".join(f"- **{label}:** {value}" for label, value in zip(HOW_LABELS[lang], items))
     return text.replace("$", "\\$")            # "$35 000" - не формула
+
+
+def pending_as_of(events=()):
+    """Дата найсвіжішого випадку з PENDING, ще не заміненого підтвердженим записом; None - таких немає."""
+    solid = breaches(events)
+    return max((d for dev, (n, d, _) in PENDING.items() if n > solid.get(dev, 0)), default=None)
 
 
 def ring_note(is_en, test=None, month=None):
