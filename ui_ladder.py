@@ -24,7 +24,8 @@ def ipo_points(ratio: pd.DataFrame) -> pd.DataFrame:
     """Дати, на які кількість розміщень за рік зросла, тобто з'явилося нове IPO."""
     if "numerator" not in ratio:
         return ratio.iloc[0:0]
-    n = pd.to_numeric(ratio["numerator"], errors="coerce").fillna(0)
+    # щоденні рядки можуть бути без лічильника: пропуск не означає нуль
+    n = pd.to_numeric(ratio["numerator"], errors="coerce").ffill().fillna(0)
     return ratio[n > n.shift(1, fill_value=0)]
 
 

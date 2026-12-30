@@ -21,3 +21,9 @@ def test_ipo_marked_only_when_count_grows():
 
 def test_no_ipo_data_yet():
     assert len(ratio_figure(series([0.6, 1.4], [None, None]), True).data) == 1
+
+
+def test_ipo_points_ignores_gaps_in_counts():
+    df = pd.DataFrame({"period_start": pd.date_range("2026-12-28", periods=4),
+                       "value": [0.89] * 4, "numerator": [2, None, None, 2]})
+    assert len(ipo_points(df)) == 1
