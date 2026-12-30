@@ -1674,42 +1674,42 @@ with tab_money:
         except Exception as ex:
             lad, lad_ratio = pd.DataFrame(), pd.DataFrame()
             st.caption(f"⚠️ ladder: {str(ex)[:200]}")
-        st.markdown("<div style='font-weight:700; font-size:0.9rem; color:#0f172a; margin:6px 0;'>"
-                    + ("Money for compute: how close spending is to earnings" if is_en
-                       else "Гроші на обчислення: наскільки витрати наблизились до заробітку") + "</div>",
-                    unsafe_allow_html=True)
-        if lad.empty or lad_ratio.empty:
-            st.caption("The chart will appear after metrics/funding_ladder.py runs." if is_en
-                       else "Графік з'явиться після розрахунку metrics/funding_ladder.py.")
-        else:
-            lad_ratio["period_start"] = pd.to_datetime(lad_ratio["period_start"])
-            lad_ratio["value"] = lad_ratio["value"].astype(float)
-            cur_l = lad.iloc[-1]
-            rung = int(cur_l["value"])
-            change = quarter_change(lad_ratio)
-            change_txt = "" if change is None else (
-                f"{change:+.2f} " + ("in 3 months" if is_en else "за 3 місяці"))
-            l1, l2 = st.columns([1, 3])
-            with l1:
-                st.markdown(
-                    "<div style='background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;'>"
-                    "<div style='font-size:0.7rem;color:#64748b;font-weight:700;text-transform:uppercase;'>"
-                    + ("Capex / cash flow" if is_en else "Капвитрати / грошовий потік") + "</div>"
-                    f"<div style='font-size:1.8rem;font-weight:800;color:#0f172a;'>{lad_ratio.iloc[-1]['value']:.2f}</div>"
-                    f"<div style='font-size:0.75rem;color:#475569;'>{change_txt}</div>"
-                    f"<div style='font-size:0.75rem;padding:2px 6px;margin-top:8px;border-radius:4px;color:#fff;"
-                    f"font-weight:800;background:{LADDER_COLORS[rung]};'>{rung} · {LADDER[rung][0 if is_en else 1]}</div>"
-                    "<div style='font-size:0.7rem;color:#64748b;margin-top:4px;'>"
-                    + ("highest funding rung now" if is_en else "найвища сходинка фінансування зараз")
-                    + f"<br>{'labs with data' if is_en else 'лабораторій з даними'}: "
-                      f"{int(cur_l['numerator'])} {'of' if is_en else 'з'} {int(cur_l['denominator'])}</div></div>",
-                    unsafe_allow_html=True)
-            with l2:
-                show_chart(ratio_figure(lad_ratio, is_en))
-                st.caption("Highest ratio among leading labs (4 quarters), from SEC filings known at each date. "
-                           "◆ = a lab's IPO. Company data, not AI-only." if is_en
-                           else "Найвище відношення серед лабораторій-лідерів (за 4 квартали), за звітами SEC, "
-                                "відомими на кожну дату. ◆ = IPO лабораторії. Дані всієї компанії, не лише ШІ.")
+        with st.expander("Money for compute: spending vs earnings (details)" if is_en
+                         else "Гроші на обчислення: витрати проти заробітку (докладніше)", expanded=False):
+            st.caption("Listed companies only: OpenAI and other private labs are not included." if is_en
+                       else "Лише компанії з біржовими звітами: OpenAI та інші приватні лабораторії не враховані.")
+            if lad.empty or lad_ratio.empty:
+                st.caption("The chart will appear after metrics/funding_ladder.py runs." if is_en
+                           else "Графік з'явиться після розрахунку metrics/funding_ladder.py.")
+            else:
+                lad_ratio["period_start"] = pd.to_datetime(lad_ratio["period_start"])
+                lad_ratio["value"] = lad_ratio["value"].astype(float)
+                cur_l = lad.iloc[-1]
+                rung = int(cur_l["value"])
+                change = quarter_change(lad_ratio)
+                change_txt = "" if change is None else (
+                    f"{change:+.2f} " + ("in 3 months" if is_en else "за 3 місяці"))
+                l1, l2 = st.columns([1, 3])
+                with l1:
+                    st.markdown(
+                        "<div style='background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;'>"
+                        "<div style='font-size:0.7rem;color:#64748b;font-weight:700;text-transform:uppercase;'>"
+                        + ("Capex / cash flow" if is_en else "Капвитрати / грошовий потік") + "</div>"
+                        f"<div style='font-size:1.8rem;font-weight:800;color:#0f172a;'>{lad_ratio.iloc[-1]['value']:.2f}</div>"
+                        f"<div style='font-size:0.75rem;color:#475569;'>{change_txt}</div>"
+                        f"<div style='font-size:0.75rem;padding:2px 6px;margin-top:8px;border-radius:4px;color:#fff;"
+                        f"font-weight:800;background:{LADDER_COLORS[rung]};'>{rung} · {LADDER[rung][0 if is_en else 1]}</div>"
+                        "<div style='font-size:0.7rem;color:#64748b;margin-top:4px;'>"
+                        + ("highest funding rung now" if is_en else "найвища сходинка фінансування зараз")
+                        + f"<br>{'labs with data' if is_en else 'лабораторій з даними'}: "
+                          f"{int(cur_l['numerator'])} {'of' if is_en else 'з'} {int(cur_l['denominator'])}</div></div>",
+                        unsafe_allow_html=True)
+                with l2:
+                    show_chart(ratio_figure(lad_ratio, is_en))
+                    st.caption("Highest ratio among leading labs (4 quarters), from SEC filings known at each date. "
+                               "◆ = a lab's IPO. Company data, not AI-only." if is_en
+                               else "Найвище відношення серед лабораторій-лідерів (за 4 квартали), за звітами SEC, "
+                                    "відомими на кожну дату. ◆ = IPO лабораторії. Дані всієї компанії, не лише ШІ.")
 
         # --- Частка ML серед вакансій розробників по країнах (Adzuna). Динаміку фахівців ШІ
         # показує головний графік (Indeed AI Tracker, ui_overview.py); тут - лише розріз по країнах.
