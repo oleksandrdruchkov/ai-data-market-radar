@@ -227,3 +227,29 @@ def test_failed_translation_keeps_ukrainian():
     talk = {"title": "Тема", "messages": [{"who": "Учасник А", "text": "Привіт"}]}
     assert not b.add_english(talk, PLAYERS, lambda *a, **k: "без маркерів")
     assert "Привіт" in v.body(talk, True)
+
+
+def test_phrases_and_blind_vote():
+    def reply(name, content):
+        if "Придумай власну крилату фразу" in content:
+            return f"«мудрість {name}»"
+        if "Яка краща" in content:  # власної фрази серед варіантів немає; a і c обирають b
+            assert f"мудрість {name}" not in content
+            return next(line[0] for line in content.splitlines() if line.endswith(("b" if name != "b" else "c")))
+        return "Добре."
+    t = b.talk("N1", "тема", PLAYERS, fake(reply), rounds=1)
+    assert t["phrases"] == {"A": "мудрість a", "B": "мудрість b", "C": "мудрість c"}
+    assert t["votes"] == {"A": "B", "B": "C", "C": "B"} and b.winner(t["votes"]) == "B"
+    stored = json.loads(b.rows(t, PLAYERS, "2027-01-02-doshka")[-1]["detail"])
+    assert stored["winner"] == "мудрість b" and "Перемогла фраза: Учасник Б." in stored["messages"][-1]["text"]
+    assert len(t["board"]) == 3  # фрази не змішуються з репліками
+
+
+def test_no_vote_with_two_phrases_and_no_winner_on_tie():
+    def reply(name, content):
+        if "Придумай" in content and name == "c":
+            raise Unavailable("HTTP 503")
+        return "Добре."
+    t = b.talk("N1", "тема", PLAYERS, fake(reply), rounds=1)
+    assert len(t["phrases"]) == 2 and t["votes"] == {} and t["missed"] == 0
+    assert b.winner({"A": "B", "B": "C", "C": "A"}) is None

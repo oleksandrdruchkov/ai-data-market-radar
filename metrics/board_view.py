@@ -28,7 +28,8 @@ def _safe(text: str) -> str:
 
 def _who(who: str, is_en: bool) -> str:
     if is_en:
-        for uk, en in (("Підсумок", "Summary"), ("Учасник А", "Participant A"), ("Учасник Б", "Participant B"),
+        for uk, en in (("Підсумок", "Summary"), ("Крилата фраза", "Catchphrase"), ("Голосування", "Vote"),
+                       ("Учасник А", "Participant A"), ("Учасник Б", "Participant B"),
                        ("Учасник В", "Participant C"), ("Людина", "Human"), ("Система", "System")):
             who = who.replace(uk, en)
     return who

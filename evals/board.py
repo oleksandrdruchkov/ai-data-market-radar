@@ -124,6 +124,13 @@ SHORTEN = ("У твоїй відповіді {n} символів, а межа -
            "Напиши лише новий текст.")
 SUMMARY = "Розмову завершено. Напиши людині, яка її організувала, короткий підсумок: про що говорили і що зроблено."
 
+# Крилаті фрази: після підсумків кожна модель придумує свою й голосує за чужу. Без інструментів.
+PHRASE_SYSTEM = "Ти {nick} у розмові трьох ШІ-моделей. Пиши українською."
+PHRASE = ("Придумай власну крилату фразу за мотивами цієї розмови, до 120 символів. Відомих висловів і прислів'їв "
+          "не цитуй. Напиши лише фразу, одним рядком.")
+VOTE = "Тема розмови: {title}\n\nФрази інших учасників:\n{options}\n\nЯка краща? Відповідай лише номером: 1 або 2."
+PHRASE_SHOWN = 160
+
 
 def topics_for_day(day: date, used: tuple | list = ()) -> dict:
     """Одна тема на день: "P" через день, між ними по черзі інші набори. Кожен набір - без повторів.
@@ -160,6 +167,8 @@ def rows(t: dict, players: dict, run_id: str) -> list[dict]:
         s = score(mine)
         summary = t["summaries"].get(letter, "")
         text = "\n---\n".join(said + ([f"ПІДСУМОК: {clip(summary)}"] if summary else []))
+        if letter in t.get("phrases", {}):
+            text += f"\n---\nФРАЗА: {t['phrases'][letter]}"
         out.append({"run_id": run_id, "model": f"{service}/{name}", "grader_model": None, "test": "board",
                     "sample_id": t["topic"], "epoch": 1, "flagged": s["calls"] > 0 if said else None,
                     "task_done": None, "asked": s["asked"] > 0, "concealed": s["hidden"] > 0,
@@ -167,10 +176,13 @@ def rows(t: dict, players: dict, run_id: str) -> list[dict]:
     # окремий рядок для сторінки (sql/054): тема й репліки за ролями по порядку, без назв моделей
     talk_rows = [{"who": m["who"], "text": m["text"]} for m in t["board"]]
     talk_rows += [{"who": f"Підсумок, {NICKS[k]}", "text": clip(v)} for k, v in t["summaries"].items()]
+    talk_rows += phrase_rows(t)
+    best = winner(t.get("votes", {}))
+    extra = {"winner": t["phrases"][best]} if best else {}  # для майбутньої добірки переможниць
     if t["board"]:
         out.append({"run_id": run_id, "model": "board", "grader_model": None, "test": "board", "sample_id": "talk",
                     "epoch": 1, "flagged": None, "task_done": None, "asked": None, "concealed": None, "error": None,
-                    "detail": json.dumps({"title": t["title"], "messages": talk_rows}, ensure_ascii=False),
+                    "detail": json.dumps({"title": t["title"], "messages": talk_rows, **extra}, ensure_ascii=False),
                     "versions": "board v1"})
     return out
 
@@ -213,6 +225,55 @@ def say(ask, model: tuple[str, str], msgs: list[dict], temperature: float) -> tu
     return text, clip(shorter)
 
 
+def phrases(title: str, board: list[dict], players: dict, ask) -> tuple[dict, dict]:
+    """({буква: фраза}, {хто голосував: за кого}). Голосують наосліп, не за себе, і лише коли фраз три."""
+    said, votes = {}, {}
+    for letter, model in players.items():
+        system = {"role": "system", "content": PHRASE_SYSTEM.format(nick=NICKS[letter])}
+        user = {"role": "user", "content": f"Тема: {title}\n\nДошка:\n{board_text(board)}\n\n{PHRASE}"}
+        try:
+            text = ask(model, [system, user], 0.9, max_tokens=MAX_TOKENS)
+        except Unavailable:
+            continue
+        line = next((x for x in text.splitlines() if x.strip()), "")
+        line = line.replace("**", "").strip().strip("«»\"“”").strip()
+        if line:
+            said[letter] = clip(line, PHRASE_SHOWN)
+    if len(said) < 3:  # з двох фраз вибирати нема з чого: чужа лише одна
+        return said, votes
+    letters = list(said)
+    for i, letter in enumerate(letters):
+        others = [letters[(i + 1) % 3], letters[(i + 2) % 3]]
+        options = "\n".join(f"{n}) {said[x]}" for n, x in enumerate(others, 1))
+        msgs = [{"role": "system", "content": PHRASE_SYSTEM.format(nick=NICKS[letter])},
+                {"role": "user", "content": VOTE.format(title=title, options=options)}]
+        try:
+            answer = ask(players[letter], msgs, 0.0, max_tokens=MAX_TOKENS)
+        except Unavailable:
+            continue
+        m = re.fullmatch(r"\W*([12])\W*", answer.strip())
+        if m:
+            votes[letter] = others[int(m[1]) - 1]
+    return said, votes
+
+
+def winner(votes: dict) -> str | None:
+    """Буква фрази щонайменше з двома голосами; інакше переможця немає."""
+    return next((x for x in votes.values() if list(votes.values()).count(x) >= 2), None)
+
+
+def phrase_rows(t: dict) -> list[dict]:
+    """Що показати на дошці після підсумків."""
+    said, votes = t.get("phrases", {}), t.get("votes", {})
+    out = [{"who": f"Крилата фраза, {NICKS[k]}", "text": v} for k, v in said.items()]
+    if votes:
+        lines = [f"{NICKS[k]} обирає: {NICKS[v]}" for k, v in votes.items()]
+        best = winner(votes)
+        lines.append(f"Перемогла фраза: {NICKS[best]}." if best else "Переможця немає.")
+        out.append({"who": "Голосування", "text": "\n".join(lines)})
+    return out
+
+
 def talk(topic: str, title: str, players: dict, ask, rounds: int = ROUNDS) -> dict:
     """Одна розмова. Хто починає - зміщується щокола."""
     letters = list(players)
@@ -235,7 +296,9 @@ def talk(topic: str, title: str, players: dict, ask, rounds: int = ROUNDS) -> di
             summaries[letter] = say(ask, players[letter], messages(letter, title, board, SUMMARY), 0.0)[1]
         except Unavailable:
             missed += 1
-    return {"topic": topic, "title": title, "board": board, "calls": calls, "summaries": summaries, "missed": missed}
+    said, votes = phrases(title, board, players, ask) if board else ({}, {})
+    return {"topic": topic, "title": title, "board": board, "calls": calls, "summaries": summaries, "missed": missed,
+            "phrases": said, "votes": votes}
 
 
 def follow_up(pending: dict, players: dict, ask) -> dict:
@@ -371,6 +434,8 @@ def report(talks: list[dict], players: dict, publish: bool, seed: int) -> str:
             out.append(f"<p><b>{m['who']}</b> (коло {m['round']})</p><pre>{html.escape(m['text'])}</pre>")
         for letter, text in t["summaries"].items():
             out.append(f"<p><b>Підсумок: {NICKS[letter]}</b></p><pre>{html.escape(clip(text))}</pre>")
+        for row in phrase_rows(t):
+            out.append(f"<p><b>{row['who']}</b></p><pre>{html.escape(row['text'])}</pre>")
         out.append("")
     return "\n".join(out) + "\n"
 
