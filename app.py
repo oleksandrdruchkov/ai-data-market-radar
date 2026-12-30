@@ -326,6 +326,7 @@ importlib.reload(ui_overview)
 import ui_cadence
 importlib.reload(ui_cadence)
 from ui_overview import show_chart
+from ui_ladder import quarter_change, ratio_figure
 
 # Сторінка перевірки записів кола лідерів (вхід через Supabase Auth): ?review=1
 # Відкривається тут же, щоб не залежати від того, чи Streamlit підхопив pages/review.py.
@@ -1663,7 +1664,7 @@ with tab_money:
                                 xaxis=dict(gridcolor="#f1f5f9"))
             show_chart(fig_b)
 
-        # --- Драбина фінансування перегонів (metrics/funding_ladder.py, дані SEC)
+        # --- Фінансування перегонів (metrics/funding_ladder.py, дані SEC; графік - ui_ladder.py)
         LADDER = [("own funds", "власні кошти"), ("drawing reserves", "проїдають запаси"), ("debt", "борг"),
                   ("vendor credit", "кредит постачальника"), ("public money", "гроші населення")]
         LADDER_COLORS = ["#16a34a", "#65a30d", "#d97706", "#ea580c", "#dc2626"]
@@ -1674,55 +1675,41 @@ with tab_money:
             lad, lad_ratio = pd.DataFrame(), pd.DataFrame()
             st.caption(f"⚠️ ladder: {str(ex)[:200]}")
         st.markdown("<div style='font-weight:700; font-size:0.9rem; color:#0f172a; margin:6px 0;'>"
-                    + ("Funding ladder: where the leaders get money for compute" if is_en
-                       else "Драбина фінансування: звідки лідери беруть гроші на обчислення") + "</div>",
+                    + ("Money for compute: how close spending is to earnings" if is_en
+                       else "Гроші на обчислення: наскільки витрати наблизились до заробітку") + "</div>",
                     unsafe_allow_html=True)
-        if lad.empty:
-            st.caption("The ladder will appear after metrics/funding_ladder.py runs." if is_en
-                       else "Драбина з'явиться після розрахунку metrics/funding_ladder.py.")
+        if lad.empty or lad_ratio.empty:
+            st.caption("The chart will appear after metrics/funding_ladder.py runs." if is_en
+                       else "Графік з'явиться після розрахунку metrics/funding_ladder.py.")
         else:
-            lad["period_start"] = pd.to_datetime(lad["period_start"])
-            lad["value"] = lad["value"].astype(int)
+            lad_ratio["period_start"] = pd.to_datetime(lad_ratio["period_start"])
+            lad_ratio["value"] = lad_ratio["value"].astype(float)
             cur_l = lad.iloc[-1]
             rung = int(cur_l["value"])
+            change = quarter_change(lad_ratio)
+            change_txt = "" if change is None else (
+                f"{change:+.2f} " + ("in 3 months" if is_en else "за 3 місяці"))
             l1, l2 = st.columns([1, 3])
             with l1:
-                steps_html = "".join(
-                    f"<div style='font-size:0.75rem;padding:2px 6px;margin:1px 0;border-radius:4px;"
-                f"{'background:' + LADDER_COLORS[i] + ';color:#fff;font-weight:800;' if i == rung else 'color:#64748b;'}'>"
-                f"{i} · {LADDER[i][0] if is_en else LADDER[i][1]}</div>"
-                    for i in range(4, -1, -1))
-                ratio_txt = ""
-                if not lad_ratio.empty:
-                    rv = float(lad_ratio.iloc[-1]["value"])
-                    ratio_txt = (f"<div style='font-size:0.7rem;color:#64748b;margin-top:6px;'>"
-                                 + (f"Capex / operating cash flow (max): <b>{rv:.2f}</b>" if is_en
-                                    else f"Капвитрати / грошовий потік (найвище): <b>{rv:.2f}</b>") + "</div>")
                 st.markdown(
-                    f"<div style='background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;'>"
-                f"<div style='font-size:0.7rem;color:#64748b;font-weight:700;text-transform:uppercase;'>"
-                f"{'Rung' if is_en else 'Сходинка'} · {cur_l['period_start'].date()}</div>"
-                    + steps_html + ratio_txt +
-                    f"<div style='font-size:0.7rem;color:#64748b;margin-top:4px;'>"
-                    + (f"labs with data: {int(cur_l['numerator'])} of {int(cur_l['denominator'])}" if is_en
-                       else f"лабораторій з даними: {int(cur_l['numerator'])} з {int(cur_l['denominator'])}")
-                    + "</div></div>", unsafe_allow_html=True)
+                    "<div style='background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;'>"
+                    "<div style='font-size:0.7rem;color:#64748b;font-weight:700;text-transform:uppercase;'>"
+                    + ("Capex / cash flow" if is_en else "Капвитрати / грошовий потік") + "</div>"
+                    f"<div style='font-size:1.8rem;font-weight:800;color:#0f172a;'>{lad_ratio.iloc[-1]['value']:.2f}</div>"
+                    f"<div style='font-size:0.75rem;color:#475569;'>{change_txt}</div>"
+                    f"<div style='font-size:0.75rem;padding:2px 6px;margin-top:8px;border-radius:4px;color:#fff;"
+                    f"font-weight:800;background:{LADDER_COLORS[rung]};'>{rung} · {LADDER[rung][0 if is_en else 1]}</div>"
+                    "<div style='font-size:0.7rem;color:#64748b;margin-top:4px;'>"
+                    + ("highest funding rung now" if is_en else "найвища сходинка фінансування зараз")
+                    + f"<br>{'labs with data' if is_en else 'лабораторій з даними'}: "
+                      f"{int(cur_l['numerator'])} {'of' if is_en else 'з'} {int(cur_l['denominator'])}</div></div>",
+                    unsafe_allow_html=True)
             with l2:
-                fig_l = go.Figure(go.Scatter(x=lad["period_start"], y=lad["value"], mode="lines+markers",
-                                             line=dict(color="#0f172a", width=1.6, shape="hv"), marker=dict(size=4),
-                                             hovertemplate="%{x|%Y-%m}: %{y}<extra></extra>"))
-                fig_l.update_layout(height=220, paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-                                    margin=dict(l=130, r=10, t=10, b=30), showlegend=False,
-                                    font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
-                                    yaxis=dict(range=[-0.3, 4.3], tickvals=list(range(5)),
-                                               ticktext=[f"{i} · {LADDER[i][0] if is_en else LADDER[i][1]}" for i in range(5)],
-                                               gridcolor="#f1f5f9"),
-                                    xaxis=dict(gridcolor="#f1f5f9"))
-                show_chart(fig_l)
-                st.caption("Highest rung among leading labs, from SEC filings known at each date. "
-                       "Company data, not AI-only; v0 thresholds." if is_en
-                           else "Найвища сходинка серед лабораторій-лідерів за звітами SEC, відомими на кожну дату. "
-                            "Дані всієї компанії, не лише ШІ; пороги v0.")
+                show_chart(ratio_figure(lad_ratio, is_en))
+                st.caption("Highest ratio among leading labs (4 quarters), from SEC filings known at each date. "
+                           "◆ = a lab's IPO. Company data, not AI-only." if is_en
+                           else "Найвище відношення серед лабораторій-лідерів (за 4 квартали), за звітами SEC, "
+                                "відомими на кожну дату. ◆ = IPO лабораторії. Дані всієї компанії, не лише ШІ.")
 
         # --- Частка ML серед вакансій розробників по країнах (Adzuna). Динаміку фахівців ШІ
         # показує головний графік (Indeed AI Tracker, ui_overview.py); тут - лише розріз по країнах.

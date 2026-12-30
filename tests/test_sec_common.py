@@ -46,6 +46,13 @@ def test_direct_quarter_wins_and_first_filing_wins():
     assert q["2025-06-30"]["derived"] is False
 
 
+def test_alphabet_debt_repayment_concept():
+    facts = {"facts": {"us-gaap": {"RepaymentsOfDebtAndCapitalLeaseObligations": {"units": {"USD": [
+        f("2026-01-01", "2026-03-31", 1477, "2026-04-30")]}}}}}
+    rows = [r for r in extract_metrics(facts) if r["metric"] == "debt_repaid"]
+    assert rows and rows[0]["value"] == 1477
+
+
 def test_noncalendar_fiscal_year():
     # Microsoft: фінансовий рік з 1 липня
     entries = [
