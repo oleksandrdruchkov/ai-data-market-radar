@@ -46,6 +46,8 @@ METRICS: dict[str, list[str]] = {
     "inventory": ["InventoryNet"],
 }
 INSTANT_METRICS = {"cash", "receivables", "inventory"}   # залишок на дату, а не потік за період
+# Рядки фінансової діяльності: поки руху немає, компанія просто не показує рядок у звіті
+FINANCING_METRICS = {"debt_issued", "debt_repaid", "equity_issued", "buybacks"}
 SINCE = date.fromisoformat(os.getenv("SEC_BACKFILL_START", "2021-01-01"))
 
 # Щоденний запуск бере лише подання за останні N днів: історія вже в базі,
@@ -210,20 +212,50 @@ def quarterly_series(entries: list[dict], instant: bool = False) -> list[dict]:
                   key=lambda r: (r["period_type"], r["period_end"]))
 
 
+def _units(gaap: dict, concept: str) -> tuple[str | None, list[dict]]:
+    # Більшість звітує в USD; іноземні емітенти (Alibaba) - у своїй валюті
+    units = (gaap.get(concept) or {}).get("units") or {}
+    currency = "USD" if "USD" in units else next(iter(units), None)
+    return currency, units.get(currency, [])
+
+
+def _with_leading_zeros(by_concept: dict[str, list[dict]], periods: dict[tuple, dict]) -> dict[str, list[dict]]:
+    """Нулі за періоди з початку фінансового року, поки рядка ще не було в звіті.
+
+    Без них перше накопичувальне значення (напр. за 6 міс. без рядка за I квартал) не ділиться
+    на квартали й губиться. periods - періоди звітів про рух грошей (за ocf): нуль додається
+    лише там, де компанія справді подала звіт, і з датою подання цього звіту.
+    """
+    real = [(e["start"], e["end"], c) for c, entries in by_concept.items()
+            for e in _first_by_period(entries, False).values()]
+    first: dict[str, tuple] = {}                      # початок року -> (перший кінець, поняття)
+    for start, end, concept in real:
+        if start not in first or end < first[start][0]:
+            first[start] = (end, concept)
+    out = {c: list(entries) for c, entries in by_concept.items()}
+    for (start, end), report in periods.items():
+        if start in first and end < first[start][0]:
+            out[first[start][1]].append({**report, "val": 0})
+    return out
+
+
 def extract_metrics(company_facts: dict) -> list[dict]:
     """Усі показники METRICS з companyfacts. Перше поняття зі списку, яке має дані, перемагає
     для кожного періоду; наступні лише заповнюють прогалини (компанії змінюють поняття з роками)."""
     gaap = (company_facts.get("facts") or {}).get("us-gaap") or {}
     out = []
+    periods = _first_by_period(_units(gaap, METRICS["ocf"][0])[1], False)
     for metric, concepts in METRICS.items():
+        found = {concept: _units(gaap, concept) for concept in concepts}
+        entries = {concept: rows for concept, (_, rows) in found.items()}
+        if metric in FINANCING_METRICS:
+            entries = _with_leading_zeros(entries, periods)
         chosen: dict[tuple, dict] = {}
         for concept in concepts:
-            units = (gaap.get(concept) or {}).get("units") or {}
-            # Більшість звітує в USD; іноземні емітенти (Alibaba) - у своїй валюті
-            currency = "USD" if "USD" in units else next(iter(units), None)
+            currency = found[concept][0]
             if currency is None:
                 continue
-            for row in quarterly_series(units[currency], instant=metric in INSTANT_METRICS):
+            for row in quarterly_series(entries[concept], instant=metric in INSTANT_METRICS):
                 key = (row["period_type"], row["period_end"])
                 if key not in chosen:
                     chosen[key] = {**row, "metric": metric, "xbrl_concept": concept, "currency": currency}

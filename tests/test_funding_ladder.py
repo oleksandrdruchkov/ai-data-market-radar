@@ -78,3 +78,13 @@ def test_build_rows_publishes_max_only_for_labs():
 def test_asof_dates_end_today():
     d = asof_dates(date(2026, 11, 11), start=date(2026, 9, 30))
     assert d == [date(2026, 9, 30), date(2026, 10, 31), date(2026, 11, 11)]
+
+
+def test_financing_line_with_empty_quarter_is_summed():
+    ends = [date(2025, 12, 31), date(2026, 3, 31), date(2026, 6, 30), date(2026, 9, 30)]
+    rows = [dict(ticker="X", metric="capex", period_type="quarter", period_end=e, value=10,
+                 filed_date=e) for e in ends]
+    rows += [dict(ticker="X", metric="equity_issued", period_type="quarter", period_end=e, value=v,
+                  filed_date=e) for e, v in zip(ends[2:], (30, 12))]
+    ttm = ttm_asof(pd.DataFrame(rows), "X", date(2026, 12, 30))
+    assert ttm.values["capex"] == 40 and ttm.values["equity_issued"] == 42
