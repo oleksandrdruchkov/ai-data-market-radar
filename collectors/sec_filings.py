@@ -14,7 +14,7 @@ import logging
 from core import BaseCollector, RawItem
 
 from collectors._sec_common import (SUBMISSIONS_URL, TICKERS_URL, SecClient, filing_url,
-                                    load_companies, recent_cutoff, recent_filings, resolve_ciks)
+                                    load_companies, recent_cutoff, with_listed_tickers, recent_filings, resolve_ciks)
 
 log = logging.getLogger(__name__)
 
@@ -27,8 +27,9 @@ class SecFilings(BaseCollector):
 
     def fetch(self):
         sec = SecClient()
-        companies = {c.ticker: c for c in load_companies()}
-        ciks, skipped = resolve_ciks(sec.get_json(TICKERS_URL), list(companies.values()))
+        tickers = sec.get_json(TICKERS_URL)
+        companies = {c.ticker: c for c in with_listed_tickers(tickers, load_companies())}
+        ciks, skipped = resolve_ciks(tickers, list(companies.values()))
         for msg in skipped:
             log.info("пропущено %s", msg)
 

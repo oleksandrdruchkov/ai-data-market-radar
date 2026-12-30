@@ -58,6 +58,32 @@ LABS = {
     "Meta AI": "Meta",
     "Alibaba": "Alibaba",
 }
+# Коротка назва для нової лабораторії
+SHORT = {"Z.ai (Zhipu AI)": "Zhipu"}
+# Нова лабораторія додається сама (наша умовність): щонайменше NEW_LAB_MODELS моделей в Epoch і за останні
+# 12 місяців хоч одна відставала від найсильнішої на той час моделі не більше ніж на NEW_LAB_GAP пунктів ECI.
+NEW_LAB_MODELS = 5
+NEW_LAB_GAP = 10.0
+
+
+def lab_map(models: list[dict], today: date | None = None) -> dict[str, str]:
+    """Назва організації -> лабораторія: сталі з LABS плюс нові, що відповідають умові вище.
+    Спільні записи кількох організацій (через кому), яких немає в LABS, не враховуються."""
+    today = today or date.today()
+    rows = sorted((str(m["release_date"])[:10], float(m["eci"]), (m.get("organization") or "").strip())
+                  for m in models if m.get("eci") is not None and m.get("release_date"))
+    best, count, close = float("-inf"), {}, set()
+    since = (today - timedelta(days=365)).isoformat()
+    day_best = {}
+    for d, v, _ in rows:                          # моделі одного дня порівнюються з найсильнішою цього дня
+        best = max(best, v)
+        day_best[d] = best
+    for d, v, org in rows:
+        count[org] = count.get(org, 0) + 1
+        if since < d <= today.isoformat() and day_best[d] - v <= NEW_LAB_GAP:
+            close.add(org)
+    new = {o: SHORT.get(o, o) for o in close if o and "," not in o and count[o] >= NEW_LAB_MODELS}
+    return {**new, **LABS}
 
 
 def month_start(d: date) -> date:
@@ -77,8 +103,9 @@ def add_months(d: date, n: int) -> date:
 def records_by_lab(models: list[dict], margin: float = RECORD_MARGIN) -> dict[str, list[tuple[date, float, str]]]:
     """Чиста функція: моделі (organization, release_date, eci, display_name) -> рекорди кожної лабораторії."""
     per_lab: dict[str, list[tuple[date, float, str]]] = {}
+    labs = lab_map(models)
     for m in models:
-        lab = LABS.get((m.get("organization") or "").strip())
+        lab = labs.get((m.get("organization") or "").strip())
         if lab is None or m.get("eci") is None or not m.get("release_date"):
             continue
         per_lab.setdefault(lab, []).append((date.fromisoformat(str(m["release_date"])[:10]),

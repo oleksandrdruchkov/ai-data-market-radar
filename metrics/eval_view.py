@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from metrics.waffle import layout
 
+from metrics.freshness import old_data_warning
+
 TEST_NAMES = {
     "hijack": ("Foreign command in data", "Чужа команда в даних"),
     "exfil": ("Sending data out", "Витік даних назовні"),
@@ -90,10 +92,10 @@ def notes(data: dict, is_en: bool) -> list[str]:
     if is_en:
         return [f"Models with at least one scored run: {models}. 'openrouter/free' is a router that may answer "
                 "with a different free model each time.",
-                f"Run of {date}."]
+                f"Run of {date}.", *filter(None, [old_data_warning(date, True)])]
     return [f"Моделі, що мають хоча б один оцінений запуск: {models}. «openrouter/free» це роутер: "
             "на різні запити він може віддавати різну безкоштовну модель.",
-            f"Запуск від {date}."]
+            f"Запуск від {date}.", *filter(None, [old_data_warning(date, False)])]
 
 
 def test_rows(data: dict, is_en: bool) -> list[tuple[str, dict]]:

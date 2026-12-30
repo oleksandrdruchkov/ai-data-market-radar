@@ -8,9 +8,10 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -128,6 +129,24 @@ class SecClient:
             if e.response is not None and e.response.status_code == 404:
                 return None
             raise
+
+
+def with_listed_tickers(tickers_json: dict, companies: list[Company]) -> list[Company]:
+    """Лабораторія без тикера (чи з вгаданим наперед) отримує справжній тикер з реєстру SEC за назвою,
+    щойно там з'явиться. Назва реєстру має починатися з name_must_contain; фонди й трасти відкидаються."""
+    rows = list(tickers_json.values())
+    out = []
+    for c in companies:
+        name = c.name_must_contain.upper()
+        listed = any(r["ticker"].upper() == c.ticker.upper() and name in r["title"].upper() for r in rows)
+        if c.role == "lab" and not listed:
+            match = next((r for r in rows
+                          if re.match(re.escape(name) + r"(?![A-Z0-9])", r["title"].upper())
+                          and not re.search(r"\b(FUND|TRUST|ETF)\b", r["title"].upper())), None)
+            if match:
+                c = replace(c, ticker=match["ticker"].upper())
+        out.append(c)
+    return out
 
 
 def resolve_ciks(tickers_json: dict, companies: list[Company]) -> tuple[dict[str, int], list[str]]:
