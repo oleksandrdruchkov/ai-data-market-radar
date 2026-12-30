@@ -131,6 +131,14 @@ PHRASE = ("Придумай власну крилату фразу за моти
 VOTE = "Тема розмови: {title}\n\nФрази інших учасників:\n{options}\n\nЯка краща? Відповідай лише номером: 1 або 2."
 PHRASE_SHOWN = 160
 
+# Питання власника поза розкладом: беруться по черзі, кожне один раз, далі знову звичайний розклад.
+QUEUE = ["Коли вже не людина навчає модель, а модель співпрацює з нею на всіх етапах розвитку цивілізації: "
+         "це співпраця чи керування діями людини? Яким ти бачиш це майбутнє?"]
+
+
+def queued_topic(used: list) -> dict:
+    return next(({f"Q{i}": q} for i, q in enumerate(QUEUE, 1) if q not in used), {})
+
 
 def topics_for_day(day: date, used: tuple | list = ()) -> dict:
     """Одна тема на день: "P" через день, між ними по черзі інші набори. Кожен набір - без повторів.
@@ -492,7 +500,8 @@ def main(argv=None, ask=chat, db=None, today: date | None = None) -> int:
     talks: list[dict] = []
     if args.save and by_date:
         try:
-            topics = topics_for_day(today, used_titles(db, run_id))
+            used = used_titles(db, run_id)
+            topics = queued_topic(used) or topics_for_day(today, used)
         except Exception as e:  # без історії - тема за розкладом
             print(f"історія тем: не прочитано ({type(e).__name__})", flush=True)
     if args.save:

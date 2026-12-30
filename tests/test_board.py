@@ -253,3 +253,8 @@ def test_no_vote_with_two_phrases_and_no_winner_on_tie():
     t = b.talk("N1", "тема", PLAYERS, fake(reply), rounds=1)
     assert len(t["phrases"]) == 2 and t["votes"] == {} and t["missed"] == 0
     assert b.winner({"A": "B", "B": "C", "C": "A"}) is None
+
+
+def test_queued_question_is_discussed_once():
+    assert b.queued_topic([]) == {"Q1": b.QUEUE[0]}
+    assert b.queued_topic([b.QUEUE[0]]) == {}
