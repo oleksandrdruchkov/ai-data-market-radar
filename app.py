@@ -627,7 +627,8 @@ with tab_over:
         STATE = {"stale": ("no successful run for too long", "давно немає успішного запуску"),
                  "failing": ("last run failed", "останній запуск упав")}
         st.caption("⚠️ " + ("Sources with problems: " if is_en else "Джерела з проблемами: ") + "; ".join(
-            f"{src} — {STATE[state][0 if is_en else 1]}" + (f" ({_ago(h)})" if h is not None else "")
+            f"{src} — {STATE[state][0 if is_en else 1]}"
+            + (f" ({'last successful run' if is_en else 'останні дані'} {_ago(h)})" if h is not None else "")
             for src, state, h in feed["problems"]))
 
 
