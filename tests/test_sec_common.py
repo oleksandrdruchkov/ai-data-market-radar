@@ -46,23 +46,6 @@ def test_direct_quarter_wins_and_first_filing_wins():
     assert q["2025-06-30"]["derived"] is False
 
 
-def test_financing_line_absent_in_first_quarter():
-    # Alphabet 2026: випуску акцій у I кварталі не було, рядок з'явився лише в 10-Q за 6 міс.
-    usd = lambda *e: {"units": {"USD": list(e)}}
-    facts = {"facts": {"us-gaap": {
-        "NetCashProvidedByUsedInOperatingActivities": usd(
-            f("2026-01-01", "2026-03-31", 45, "2026-04-30"),
-            f("2026-01-01", "2026-06-30", 84, "2026-07-23"),
-            f("2026-01-01", "2026-09-30", 127, "2026-10-29")),
-        "ProceedsFromIssuanceOfCommonStock": usd(
-            f("2026-01-01", "2026-06-30", 30499, "2026-07-23"),
-            f("2026-01-01", "2026-09-30", 42870, "2026-10-29"))}}}
-    q = {r["period_end"]: r for r in extract_metrics(facts)
-         if r["metric"] == "equity_issued" and r["period_type"] == "quarter"}
-    assert [q[d]["value"] for d in sorted(q)] == [0, 30499, 12371]
-    assert q["2026-03-31"]["filed"] == "2026-04-30"
-
-
 def test_noncalendar_fiscal_year():
     # Microsoft: фінансовий рік з 1 липня
     entries = [
@@ -148,3 +131,20 @@ def test_recent_cutoff():
 def test_form4_not_collected():
     subs = {"filings": {"recent": {"accessionNumber": ["a"], "form": ["4"], "filingDate": ["2026-10-01"]}}}
     assert recent_filings(subs) == []
+
+
+def test_financing_line_absent_in_first_quarter():
+    # Alphabet 2026: випуску акцій у I кварталі не було, рядок з'явився лише в 10-Q за 6 міс.
+    usd = lambda *e: {"units": {"USD": list(e)}}
+    facts = {"facts": {"us-gaap": {
+        "NetCashProvidedByUsedInOperatingActivities": usd(
+            f("2026-01-01", "2026-03-31", 45, "2026-04-30"),
+            f("2026-01-01", "2026-06-30", 84, "2026-07-23"),
+            f("2026-01-01", "2026-09-30", 127, "2026-10-29")),
+        "ProceedsFromIssuanceOfCommonStock": usd(
+            f("2026-01-01", "2026-06-30", 30499, "2026-07-23"),
+            f("2026-01-01", "2026-09-30", 42870, "2026-10-29"))}}}
+    q = {r["period_end"]: r for r in extract_metrics(facts)
+         if r["metric"] == "equity_issued" and r["period_type"] == "quarter"}
+    assert [q[d]["value"] for d in sorted(q)] == [0, 30499, 12371]
+    assert q["2026-03-31"]["filed"] == "2026-04-30"
