@@ -326,6 +326,7 @@ importlib.reload(ui_overview)
 import ui_cadence
 importlib.reload(ui_cadence)
 from ui_overview import show_chart
+from ui_adzuna import share_figure
 from ui_ladder import quarter_change, ratio_figure
 
 # Сторінка перевірки записів кола лідерів (вхід через Supabase Auth): ?review=1
@@ -1592,6 +1593,7 @@ with tab_money:
                     out["parts"][mid] = last[0]
             out["adzuna"] = (supabase.table("fct_metric_values").select("region,period_start,value,numerator,denominator")
                              .eq("metric_id", "adzuna_ml_share").order("period_start", desc=True).limit(30).execute().data)
+            out["adzuna_daily"] = {r: _fetch_series("adzuna_ml_share", r) for r in ("US", "GB", "DE", "IN", "SG")}
             return out, None
         except Exception as ex:
             return None, str(ex)[:300]
@@ -1727,9 +1729,11 @@ with tab_money:
         if cells:
             st.markdown("<div style='font-size:0.9rem;line-height:1.8;'>" + "".join(cells) + "</div>",
                         unsafe_allow_html=True)
-            st.caption((f"As of {bubble['adzuna'][0]['period_start']}. Trend needs a few weeks of daily data."
-                        if is_en else
-                        f"Станом на {bubble['adzuna'][0]['period_start']}. Тенденція з'явиться через кілька тижнів щоденного збору."))
+            show_chart(share_figure(bubble["adzuna_daily"]))
+            st.caption(f"Cards: {bubble['adzuna'][0]['period_start']}. Chart: weekly averages; weeks with fewer "
+                       "than 4 days of data are not shown." if is_en
+                       else f"Цифри: станом на {bubble['adzuna'][0]['period_start']}. Графік: середнє за тиждень; "
+                            "тижні з менш ніж 4 днями даних не показані.")
 
         with st.expander("Methodology: fragility index" if is_en else "Методологія: індекс крихкості"):
             if is_en:
