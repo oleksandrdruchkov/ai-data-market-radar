@@ -155,27 +155,23 @@ def coverage_lines(rows: list[dict], is_en: bool) -> list[str]:
     return out
 
 
-# Розробники, які прямо пишуть, що люди переглядають усі заблоковані дії
-# (anthropic.com/institute/measuring-pace-of-ai-development: "humans review any blocked actions within one week")
-BLOCKED_REVIEWED_BY_HUMANS = ("Anthropic",)
-
-
 def blocked_review(rows: list[dict], is_en: bool) -> tuple[str, str] | None:
     """(підпис на колі, пояснення під колом) з найновішого підтвердженого рядка; None - даних немає.
+    Лише рядки з дослівною цитатою, що люди переглядають усі заблоковані дії (blocked_review_quote, sql/057).
     Заблоковані дії не виконуються, тому це не сегмент кола (коло - лише виконані дії)."""
     good = [r for r in rows if r.get("verified") and r.get("blocked_share") is not None
-            and r.get("developer") in BLOCKED_REVIEWED_BY_HUMANS]
+            and r.get("blocked_review_quote")]
     if not good:
         return None
     r = max(good, key=lambda r: str(r["period_end"]))
     share, month = f"{float(r['blocked_share']) * 100:.3f}%", str(r["period_end"])[:7]
+    quote = r["blocked_review_quote"]
     if is_en:
         return (f"Blocked by a monitor: {share} of decisions, all reviewed by humans",
-                f"{r['developer']}, one internal platform, {month} (developer's own figure): a monitor blocked {share} "
-                f"of decisions before execution; humans review every blocked action within a week. Blocked actions are "
-                f"not counted in the real-use share. How many of the other actions a human sees is not published. "
-                f"[source]({r['source_url']})")
+                f"{r['developer']}, one internal system, {month} (developer's own figure): a monitor blocked {share} "
+                f"of decisions before execution. On human review the source says: “{quote}” Blocked actions are "
+                f"not counted in the real-use share. [source]({r['source_url']})")
     return (f"Заблоковано монітором: {share} рішень, усі переглядає людина",
-            f"{r['developer']}, одна внутрішня платформа, {month} (дані самого розробника): монітор заблокував {share} "
-            f"рішень до виконання; кожну заблоковану дію людина переглядає протягом тижня. Заблоковані дії в частку "
-            f"реальної роботи не входять. Яку частку решти дій бачить людина, не опубліковано. [джерело]({r['source_url']})")
+            f"{r['developer']}, {r.get('scope') or 'одна внутрішня система'}, {month} (дані самого розробника): "
+            f"монітор заблокував {share} рішень до виконання. Про перегляд людиною в джерелі сказано: «{quote}» "
+            f"Заблоковані дії в частку реальної роботи не входять. [джерело]({r['source_url']})")

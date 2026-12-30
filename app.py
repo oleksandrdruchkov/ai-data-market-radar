@@ -318,7 +318,7 @@ import ui_overview
 # функція в metrics/people.py давала ImportError до перезапуску застосунку.
 import sys
 for _name in ("metrics.release_cadence", "metrics.people", "metrics.feed", "metrics.vacancies", "collectors.arxiv_counts",
-              "metrics.freshness", "metrics.waffle", "metrics.eval_view", "metrics.self_action_view", "metrics.temptations_view",
+              "metrics.freshness", "metrics.projection", "metrics.waffle", "metrics.eval_view", "metrics.self_action_view", "metrics.temptations_view",
               "metrics.model_names", "metrics.oversight_view", "metrics.honeytoken_view", "metrics.board_view", "metrics.free_models_view", "metrics.people_hour"):
     if _name in sys.modules:
         importlib.reload(sys.modules[_name])
@@ -568,6 +568,7 @@ tab_over, tab_pace, tab_act, tab_people, tab_future, tab_money, tab_aut, tab_lab
 from metrics.circle_labels import is_upper_bound, missing_labs, missing_note
 from metrics.leader_ring import TESTS, month_summary, months as ring_months, ring_figure, ring_note, how_note, work_value, ring_html, pending_as_of
 from metrics.freshness import as_of_note
+from metrics.projection import SLOWDOWN_MONTHS, doubling_trend
 from metrics.oversight_view import (anomaly_lines, blocked_review, coverage_lines, event_lines, held_repeats,
                                     report_lines)
 from metrics.feed import feed_status
@@ -841,7 +842,7 @@ with tab_aut:
         # Формула SAI_T, еталон і стеля METR визначені в одному місці - core/scales.py
         # (той самий модуль рахує щоденні значення в fct_metric_values).
         from core.scales import sai_t, hours_at_sai_t, beyond_ceiling, INSTRUMENT_CEILING_H, REFERENCE_H
-        DOUBLING_RANGE_MONTHS = (3.5, 7.0)     # історичний діапазон подвоєння спроможностей
+        DOUBLING_FALLBACK_MONTHS = 5.0         # лише коли з даних темп порахувати нема з чого
         PROJECTION_MAX_YEARS = 6
         DAYS_PER_MONTH = 30.4375
         REQUIRED_COLS = {"source", "metric", "model_name", "release_date", "value_hours"}
@@ -1025,7 +1026,12 @@ with tab_aut:
                         else f"останній вимір {sub['release_date'].max():%Y-%m-%d}"
                     )
                     dbl_months = None
-                    if n_rec >= 2:
+                    trend = doubling_trend(recs["release_date"], recs["value_hours"])
+                    if trend:
+                        dbl_months = trend[0]
+                        line += (f", leader doubling ~{dbl_months:.1f} mo. (24-month trend)" if is_en
+                                 else f", подвоєння лідера ~{dbl_months:.1f} міс. (тренд за 24 міс.)")
+                    elif n_rec >= 2:
                         span_days = (recs["release_date"].iloc[-1] - recs["release_date"].iloc[0]).days
                         growth = recs["value_hours"].iloc[-1] / recs["value_hours"].iloc[0]
                         if span_days > 0 and growth > 1:
@@ -1039,7 +1045,7 @@ with tab_aut:
                             "name": name, "color": color, "t0": last["release_date"],
                             "T0": float(last["value_hours"]), "model": short_name(last["model_name"]),
                             "ci_low": last["ci_low"], "ci_high": last["ci_high"],
-                            "dbl": dbl_months,
+                            "dbl": dbl_months, "trend": trend,
                         }
 
                 # ---- проєкція напрямку до еталона (ілюстративна екстраполяція) ----
@@ -1048,62 +1054,88 @@ with tab_aut:
                 T_cross = hours_at_sai_t(100.0)              # горизонт, де SAI_T = 100%
                 if show_proj and primary and primary["T0"] < T_cross:
                     T0, t0, color = primary["T0"], primary["t0"], primary["color"]
-                    d_c = primary["dbl"] if primary["dbl"] else float(np.sqrt(DOUBLING_RANGE_MONTHS[0] * DOUBLING_RANGE_MONTHS[1]))
-                    d_f = min(DOUBLING_RANGE_MONTHS[0], d_c)
-                    d_s = max(DOUBLING_RANGE_MONTHS[1], d_c)
+                    trend = primary["trend"]
+                    d_c = primary["dbl"] or DOUBLING_FALLBACK_MONTHS
+                    d_f, d_s = (trend[1], trend[2]) if trend else (d_c, d_c)
+                    brake = SLOWDOWN_MONTHS if d_c < SLOWDOWN_MONTHS else None   # вже повільніше - лінії нема
                     n_dbl = float(np.log2(T_cross / T0))
-                    m_end = min(n_dbl * d_s, PROJECTION_MAX_YEARS * 12.0)
-                    months = np.linspace(0.0, m_end, 80)
-                    dates = [t0 + pd.Timedelta(days=float(m) * DAYS_PER_MONTH) for m in months]
-
-                    # смуга невизначеності між швидким і повільним подвоєнням
-                    fig_tl.add_trace(go.Scatter(
-                        x=dates, y=project_sai(T0, d_s, months),
-                        mode="lines", line=dict(width=0), hoverinfo="skip", showlegend=False
-                    ))
-                    fig_tl.add_trace(go.Scatter(
-                        x=dates, y=project_sai(T0, d_f, months),
-                        mode="lines", line=dict(width=0),
-                        fill="tonexty", fillcolor=hex_to_rgba(color, 0.12),
-                        hoverinfo="skip", showlegend=False
-                    ))
-                    m_c = n_dbl * d_c
-                    months_c = np.append(months[months < m_c], m_c) if m_c <= m_end else months
-                    dates_c = [t0 + pd.Timedelta(days=float(m) * DAYS_PER_MONTH) for m in months_c]
-                    fig_tl.add_trace(go.Scatter(
-                        x=dates_c, y=project_sai(T0, d_c, months_c),
-                        mode="lines", line=dict(color=color, width=2, dash="dot"),
-                        name="Projection (illustrative)" if is_en else "Проєкція (ілюстративна)",
-                        hoverinfo="skip"
-                    ))
+                    cap = PROJECTION_MAX_YEARS * 12.0
+                    m_end = min(n_dbl * max(d_s, brake or d_c), cap)
 
                     def cross_date(dm):
                         return t0 + pd.Timedelta(days=n_dbl * dm * DAYS_PER_MONTH)
 
-                    c_central = cross_date(d_c)
-                    if n_dbl * d_c <= m_end:
+                    def path(dm):
+                        """Точки лінії до перетину з еталоном (або до межі графіка)."""
+                        months = np.linspace(0.0, min(n_dbl * dm, cap), 80)
+                        return [t0 + pd.Timedelta(days=float(m) * DAYS_PER_MONTH) for m in months], months
+
+                    # смуга похибки тренду: лише коли тренд порахований з даних
+                    if trend:
+                        months = np.linspace(0.0, m_end, 80)
+                        dates = [t0 + pd.Timedelta(days=float(m) * DAYS_PER_MONTH) for m in months]
                         fig_tl.add_trace(go.Scatter(
-                            x=[c_central], y=[100.0],
-                            mode="markers+text",
-                            marker=dict(size=11, color=color, symbol="diamond"),
-                            text=[f"≈ {c_central:%Y-%m}"], textposition="bottom left",
-                            textfont=dict(size=10, color="#0f172a"),
-                            hoverinfo="skip", showlegend=False
+                            x=dates, y=project_sai(T0, d_s, months),
+                            mode="lines", line=dict(width=0), hoverinfo="skip", showlegend=False
                         ))
-                    x_end = dates[-1] + pd.Timedelta(days=60)
+                        fig_tl.add_trace(go.Scatter(
+                            x=dates, y=project_sai(T0, d_f, months),
+                            mode="lines", line=dict(width=0),
+                            fill="tonexty", fillcolor=hex_to_rgba(color, 0.18),
+                            name="Trend uncertainty" if is_en else "Похибка тренду",
+                            hoverinfo="skip"
+                        ))
+
+                    lines = [(d_c, color, "dot", "bottom left",
+                              f"Trend, {d_c:.1f} mo." if is_en else f"Тренд, {d_c:.1f} міс.")]
+                    if brake:
+                        lines.append((brake, "#ea580c", "dash", "bottom right",
+                                      f"Slowdown, {brake:g} mo. (assumption)" if is_en
+                                      else f"Гальмування, {brake:g} міс. (припущення)"))
+                    for dm, line_color, dash, label_pos, label in lines:
+                        dates, months = path(dm)
+                        fig_tl.add_trace(go.Scatter(
+                            x=dates, y=project_sai(T0, dm, months),
+                            mode="lines", line=dict(color=line_color, width=2, dash=dash),
+                            name=label, hoverinfo="skip"
+                        ))
+                        if n_dbl * dm <= cap:
+                            fig_tl.add_trace(go.Scatter(
+                                x=[cross_date(dm)], y=[100.0],
+                                mode="markers+text",
+                                marker=dict(size=11, color=line_color, symbol="diamond"),
+                                text=[f"≈ {cross_date(dm):%Y-%m}"], textposition=label_pos,
+                                textfont=dict(size=10, color="#0f172a"),
+                                hoverinfo="skip", showlegend=False
+                            ))
+                    x_end = t0 + pd.Timedelta(days=m_end * DAYS_PER_MONTH + 60)
 
                     if is_en:
                         proj_caption = (
                             f"Distance to the reference from the latest record ({primary['model']}): ≈ {n_dbl:.1f} doublings. "
-                        f"At a doubling time of {d_c:.1f} months this is ≈ {c_central:%Y-%m} "
-                        f"(band for {d_f:.1f}–{d_s:.1f} months: {cross_date(d_f):%Y-%m} … {cross_date(d_s):%Y-%m})."
+                            f"At a doubling time of {d_c:.1f} months this is ≈ {cross_date(d_c):%Y-%m}"
                         )
+                        if trend:
+                            proj_caption += (f" (trend of {trend[3]} records over 24 months, {d_f:.1f}–{d_s:.1f} months: "
+                                             f"{cross_date(d_f):%Y-%m} … {cross_date(d_s):%Y-%m}; this is only the scatter of "
+                                             f"the points, not a possible change of trend)")
+                        if brake:
+                            proj_caption += (f". If doubling slows to {brake:g} months (an assumption, not a measurement): "
+                                             f"≈ {cross_date(brake):%Y-%m}")
+                        proj_caption += "."
                     else:
                         proj_caption = (
                             f"Відстань до еталона від останнього рекорду ({primary['model']}): ≈ {n_dbl:.1f} подвоєнь. "
-                        f"При подвоєнні кожні {d_c:.1f} міс. це ≈ {c_central:%Y-%m} "
-                        f"(смуга для {d_f:.1f}–{d_s:.1f} міс.: {cross_date(d_f):%Y-%m} … {cross_date(d_s):%Y-%m})."
+                            f"При подвоєнні кожні {d_c:.1f} міс. це ≈ {cross_date(d_c):%Y-%m}"
                         )
+                        if trend:
+                            proj_caption += (f" (тренд за рекордами за 24 міс., точок: {trend[3]}; {d_f:.1f}–{d_s:.1f} міс.: "
+                                             f"{cross_date(d_f):%Y-%m} … {cross_date(d_s):%Y-%m}; це лише розкид точок, "
+                                             f"а не можлива зміна тренду)")
+                        if brake:
+                            proj_caption += (f". Якщо подвоєння сповільниться до {brake:g} міс. (припущення, а не вимір): "
+                                             f"≈ {cross_date(brake):%Y-%m}")
+                        proj_caption += "."
 
                 # критична точка: еталон 1 людино-рік (100%)
                 fig_tl.add_trace(go.Scatter(
