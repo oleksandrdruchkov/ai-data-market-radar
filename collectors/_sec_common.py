@@ -39,7 +39,8 @@ METRICS: dict[str, list[str]] = {
                     "ProceedsFromIssuanceOfSeniorLongTermDebt", "ProceedsFromDebtNetOfIssuanceCosts"],
     "equity_issued": ["ProceedsFromIssuanceOfCommonStock", "ProceedsFromIssuanceInitialPublicOffering",
                       "ProceedsFromIssuanceOrSaleOfEquity"],
-    "debt_repaid": ["RepaymentsOfLongTermDebt", "RepaymentsOfDebt", "RepaymentsOfSeniorDebt"],
+    "debt_repaid": ["RepaymentsOfLongTermDebt", "RepaymentsOfDebt", "RepaymentsOfSeniorDebt",
+                    "RepaymentsOfDebtAndCapitalLeaseObligations"],   # Alphabet
     "buybacks": ["PaymentsForRepurchaseOfCommonStock"],
     "receivables": ["AccountsReceivableNetCurrent"],
     "inventory": ["InventoryNet"],

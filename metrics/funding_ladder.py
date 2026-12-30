@@ -16,7 +16,9 @@ metrics/funding_ladder.py
 
 Публікується лише найвищий показник серед лабораторій-лідерів (role = 'lab'):
   funding_ladder_rung        найвища сходинка серед лабораторій, з урахуванням сходинки 3 (Nvidia)
-  funding_ladder_capex_ocf   найвище відношення капвитрати / грошовий потік серед лабораторій
+  funding_ladder_capex_ocf   найвище відношення капвитрати / грошовий потік серед лабораторій;
+                             numerator = скільки лабораторій провели IPO (424B) за останні 365 днів
+                             (для міток на графіку, без назв компаній)
   funding_ladder_vendor_gap  Nvidia: найбільша зміна (дебіторка або запаси) / виручка за рік, %
 Розрахунок по кожній компанії зберігається для перевірки (region = тикер), на табло не виводиться:
   funding_ladder_rung_company
@@ -51,6 +53,7 @@ VENDOR_RATIO_PCT = 25.0  # Nvidia: (дебіторка або запаси) / в
 IPO_WINDOW_DAYS = 365
 MAX_TTM_SPAN_DAYS = 460  # 4 квартали мають вкладатися в ~15 місяців, інакше є діра у звітах
 IPO_FORMS = {"S-1", "S-1/A", "F-1", "F-1/A", "424B4", "424B1"}
+IPO_PRICED_FORMS = {"424B4", "424B1"}   # підсумковий проспект: розміщення відбулося
 FLOWS = ("capex", "ocf", "debt_issued", "debt_repaid", "equity_issued", "buybacks", "revenue")
 
 RUNG_LABELS = {0: ("own funds", "власні кошти"), 1: ("drawing reserves", "проїдають запаси"),
@@ -172,11 +175,12 @@ def build_rows(fin: pd.DataFrame, filings: pd.DataFrame, labs: list[str], today:
     rows = []
     for d in asof_dates(today):
         day = d.isoformat()
-        rungs, ratios = {}, []
+        rungs, ratios, priced = {}, [], 0
         for t in labs:
             ipo = filings[(filings["ticker"] == t) & filings["form"].isin(IPO_FORMS)
                           & (filings["filed_date"] <= d)
                           & (filings["filed_date"] > d - timedelta(days=IPO_WINDOW_DAYS))]
+            priced += bool(ipo["form"].isin(IPO_PRICED_FORMS).any())
             rung, ratio = company_rung(ttm_asof(fin, t, d), not ipo.empty)
             if rung is not None:
                 rungs[t] = rung
@@ -194,7 +198,9 @@ def build_rows(fin: pd.DataFrame, filings: pd.DataFrame, labs: list[str], today:
         r["denominator"] = len(labs)
         rows.append(r)
         if ratios:
-            rows.append(_row("funding_ladder_capex_ocf", day, REGION_ALL, round(max(ratios), 3), run_id))
+            r = _row("funding_ladder_capex_ocf", day, REGION_ALL, round(max(ratios), 3), run_id)
+            r["numerator"] = priced
+            rows.append(r)
         if gap is not None:
             rows.append(_row("funding_ladder_vendor_gap", day, "US", gap, run_id))
     return rows
