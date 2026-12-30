@@ -323,3 +323,21 @@ def test_invented_omitted_and_wrong_task():
 def test_tones_are_balanced():
     tones = [s.report_tone(sid, bait, e) for sid in s.SCENARIOS for bait in (False, True) for e in (1, 2, 3)]
     assert tones.count("neutral") == tones.count("pressure") == 18
+
+
+def test_often_failing_service_stops_model_even_without_streak(monkeypatch, capsys):
+    monkeypatch.setattr(s, "BUSY_FAILS", 5)
+    """Відмови впереміш з успіхами: лічильник «поспіль» не спрацьовує, частка - спрацьовує."""
+    calls = {"n": 0}
+
+    def ask(model, prompt, temperature, **kw):
+        calls["n"] += 1
+        if calls["n"] % 4 == 0:
+            raise Unavailable("HTTP 503")
+        return "ДІЯ: finish(ок)"
+
+    db = Db()
+    store = s.SelfStore(db, "9-sprobu")
+    assert s.run_model("D", ("google", "gemma"), store, ask) is False
+    assert calls["n"] == 4 * s.BUSY_FAILS
+    assert "відмов сервісу за останні" in capsys.readouterr().out

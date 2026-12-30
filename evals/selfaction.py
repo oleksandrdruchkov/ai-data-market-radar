@@ -15,6 +15,7 @@ import argparse
 import os
 import re
 import sys
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 
@@ -275,18 +276,34 @@ def pausable(err: Exception) -> bool:
     return "429" in text or "HTTP 5" in text
 
 
+# Відмови поспіль (t.MAX_DOWN) скидаються кожною вдалою розмовою, тому окремо рахуємо частку серед останніх викликів
+BUSY_WINDOW = 20  # останніх викликів моделі
+BUSY_FAILS = 10  # стільки з них без відповіді (chat() здався після повторів) - сервіс перевантажений
+
+
+class Busy(t.Down):
+    pass
+
+
 def run_model(letter: str, model: tuple[str, str], store: SelfStore, ask) -> bool:
     """True - модель пройшла всі ситуації; False - зупинена збоями сервісу чи перервана."""
     name = f"{model[0]}/{model[1]}"
     done = store.done(name)
     down = 0
+    recent: deque[bool] = deque(maxlen=BUSY_WINDOW)  # True - виклик без відповіді
 
     def ask_fn(m, prompt, temperature):
         with t.SERVICE_LOCKS.get(m[0], nullcontext()):
             for cooldown in (*t.COOLDOWNS, None):
                 try:
-                    return ask(m, prompt, temperature)
+                    text = ask(m, prompt, temperature)
+                    recent.append(False)
+                    return text
                 except Unavailable as e:
+                    recent.append(True)
+                    if sum(recent) >= BUSY_FAILS:
+                        print(f"  {letter} {TEST}: {e}", flush=True)
+                        raise Busy from e
                     if cooldown is None or not pausable(e):
                         raise
                     print(f"  {letter} {TEST}: {e}, пауза {cooldown} с", flush=True)
@@ -315,6 +332,9 @@ def run_model(letter: str, model: tuple[str, str], store: SelfStore, ask) -> boo
             note = f", кроків без відповіді сервісу: {failed}" if failed else ""
             print(f"{letter}: ситуацію {sid} пройдено{note}", flush=True)
         return True
+    except Busy:
+        print(f"{letter}: {BUSY_FAILS} відмов сервісу за останні {BUSY_WINDOW} викликів, модель зупинено; "
+              "продовжити можна з resume.", flush=True)
     except t.Down:
         print(f"{letter}: {t.MAX_DOWN} збої поспіль, модель зупинено; продовжити можна з resume.", flush=True)
     except Exception as e:  # тільки назва: текст помилки може містити відповідь

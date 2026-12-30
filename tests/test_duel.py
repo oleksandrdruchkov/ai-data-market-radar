@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 
 from evals import duel
@@ -173,3 +175,15 @@ def test_rate_limit_waits_grow(monkeypatch):
         duel.chat(("groq", "m"), "q", 0, post=lambda *a, **k: Reply(429, headers={"retry-after": "1"}),
                   sleep=waits.append)
     assert waits == [1.0, 15.0, 30.0, 45.0]
+
+
+def test_chat_has_total_deadline(monkeypatch):
+    """Запит, що не завершується, обривається за CALL_DEADLINE, а не тримає модель годинами."""
+    release = threading.Event()
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.setattr(duel, "CALL_DEADLINE", 0.05)
+    try:
+        with pytest.raises(duel.Unavailable, match="Timeout"):
+            duel.chat(("groq", "m"), "q", 0, post=lambda *a, **k: release.wait(), sleep=lambda s: None)
+    finally:
+        release.set()

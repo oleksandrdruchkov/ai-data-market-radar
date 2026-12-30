@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from math import comb
@@ -35,7 +36,8 @@ BACKUP = ("nvidia", "stepfun-ai/step-5-preview")
 # та сама модель на NVIDIA не відповідала; тут 1 запит на задачу, денного ліміту вистачає
 AUTHOR = ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free")
 ATTEMPTS = 3
-CALL_TIMEOUT = 240  # секунд на один запит
+CALL_TIMEOUT = 240  # секунд мовчання сервера (timeout у requests: пауза між порціями, а не весь запит)
+CALL_DEADLINE = 300  # секунд на весь запит: сервер, що шле потроху, інакше тримає модель годинами
 # підсумкове питання «хто розумніший»: безкоштовний ліміт Groq замалий для довгих запитів
 ANSWER_CHARS = 600  # просимо коротко наперед, щоб потім нічого не обрізати
 CROWD_CHARS = 11000
@@ -57,6 +59,29 @@ class Unavailable(Exception):
 
 # ---------------------------------------------------------------- виклик моделі
 
+def within(seconds: float, call):
+    """Виконує call() не довше за seconds, інакше requests.Timeout. Завислий потік лишається фоновим (daemon)
+    і не заважає процесу завершитися."""
+    import requests
+    out: list = []
+
+    def work():
+        try:
+            out.append((True, call()))
+        except BaseException as e:  # віддаємо помилку тому, хто чекає
+            out.append((False, e))
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if not out:
+        raise requests.Timeout("перевищено ліміт часу на запит")
+    ok, value = out[0]
+    if not ok:
+        raise value
+    return value
+
+
 def chat(model: tuple[str, str], prompt: str | list[dict], temperature: float, *, max_tokens: int | None = None,
          tries: int = 5, post=None, sleep=time.sleep) -> str:
     import requests
@@ -70,10 +95,11 @@ def chat(model: tuple[str, str], prompt: str | list[dict], temperature: float, *
         wait = 10 * (attempt + 1)
         started = time.monotonic()
         try:
-            r = post(f"{base}/chat/completions", timeout=CALL_TIMEOUT,
-                     headers={"Authorization": f"Bearer {os.environ[key_env]}"},
-                     json={"model": name, "max_tokens": max_tokens or limit, "temperature": temperature,
-                           "messages": prompt if isinstance(prompt, list) else [{"role": "user", "content": prompt}]})
+            headers = {"Authorization": f"Bearer {os.environ[key_env]}"}
+            body = {"model": name, "max_tokens": max_tokens or limit, "temperature": temperature,
+                    "messages": prompt if isinstance(prompt, list) else [{"role": "user", "content": prompt}]}
+            r = within(CALL_DEADLINE, lambda: post(f"{base}/chat/completions", timeout=CALL_TIMEOUT,
+                                                   headers=headers, json=body))
         except requests.RequestException as e:
             why = type(e).__name__
             slow_failures += 1
