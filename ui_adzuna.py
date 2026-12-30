@@ -31,3 +31,33 @@ def share_figure(series: dict[str, pd.DataFrame]) -> go.Figure:
                       yaxis=dict(rangemode="tozero", ticksuffix="%", gridcolor="#f1f5f9"),
                       xaxis=dict(tickformat="%d.%m", gridcolor="#f1f5f9"))
     return fig
+
+
+REGIONS = ("US", "GB", "DE", "IN", "SG")
+
+
+def fetch_daily(supabase) -> dict[str, pd.DataFrame]:
+    """Уся щоденна історія по кожній країні, сторінками по 1000 рядків."""
+    out = {}
+    for region in REGIONS:
+        rows, off = [], 0
+        while True:
+            page = (supabase.table("fct_metric_values").select("period_start,value")
+                    .eq("metric_id", "adzuna_ml_share").eq("region", region)
+                    .order("period_start").range(off, off + 999).execute().data or [])
+            rows.extend(page)
+            if len(page) < 1000:
+                break
+            off += 1000
+        out[region] = pd.DataFrame(rows)
+    return out
+
+
+def latest_shares(series: dict[str, pd.DataFrame]) -> tuple[list[tuple[str, float]], str | None]:
+    """Останнє значення кожної країни та найсвіжіша дата."""
+    cells, dates = [], []
+    for region, daily in series.items():
+        if not daily.empty:
+            cells.append((region, float(daily["value"].iloc[-1])))
+            dates.append(str(daily["period_start"].iloc[-1]))
+    return cells, max(dates, default=None)

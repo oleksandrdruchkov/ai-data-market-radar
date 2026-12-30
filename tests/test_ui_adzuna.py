@@ -1,6 +1,6 @@
 import pandas as pd
 
-from ui_adzuna import share_figure, weekly_share
+from ui_adzuna import latest_shares, share_figure, weekly_share
 
 
 def _daily(start, values):
@@ -19,3 +19,8 @@ def test_share_figure_one_line_per_country():
     fig = share_figure({"US": _daily("2026-11-09", [0.1] * 7), "DE": pd.DataFrame()})
     assert [t.name for t in fig.data] == ["US", "DE"]
     assert list(fig.data[0].y) == [10.0]
+
+
+def test_latest_shares_skips_empty_country():
+    cells, day = latest_shares({"US": _daily("2026-11-09", [0.1, 0.2]), "DE": pd.DataFrame()})
+    assert cells == [("US", 0.2)] and day == "2026-11-10"

@@ -326,7 +326,7 @@ importlib.reload(ui_overview)
 import ui_cadence
 importlib.reload(ui_cadence)
 from ui_overview import show_chart
-from ui_adzuna import share_figure
+from ui_adzuna import fetch_daily, latest_shares, share_figure
 from ui_ladder import quarter_change, ratio_figure
 
 # Сторінка перевірки записів кола лідерів (вхід через Supabase Auth): ?review=1
@@ -609,6 +609,11 @@ def apply_clean_layout(fig, height=250):
 
 # ==========================================
 
+@st.cache_data(ttl=600)
+def load_adzuna():
+    return fetch_daily(supabase)
+
+
 with tab_over:
     st.markdown(f"""
 <div class="market-status-bar">
@@ -727,16 +732,41 @@ with tab_people:
         )
         fig_skills = apply_clean_layout(fig_skills, height=calc_height)
         fig_skills.update_traces(
-            textposition="inside",
-            insidetextfont=dict(color="#ffffff", size=10),
-            width=0.42
+            textposition="outside",
+            outsidetextfont=dict(color="#0f172a", size=11),
+            textangle=0,
+            cliponaxis=False,
+            width=0.6
         )
+        fig_skills.update_layout(yaxis_title=None, margin=dict(r=40))
         show_chart(fig_skills)
         note = vacancy_note(load_vacancy_counts(), reg_lookup, selected_track, selected_level, is_en)
         if note:
             st.caption(note)
     else:
         st.caption(f"{L['empty_skills']} {reg_lookup}.")
+
+    # --- Частка ML серед вакансій розробників по країнах (Adzuna): ширший ринок, ніж компанії вище.
+    # Фільтр регіону на цей блок не діє.
+    st.markdown("<div style='font-weight:700; font-size:0.9rem; color:#0f172a; margin:14px 0 6px;'>"
+                + ("ML share of developer postings by country (Adzuna)" if is_en
+                   else "Частка ML серед вакансій розробників по країнах (Adzuna)") + "</div>",
+                unsafe_allow_html=True)
+    try:
+        adzuna_daily = load_adzuna()
+    except Exception as ex:
+        adzuna_daily = {}
+        st.caption(f"⚠️ adzuna: {str(ex)[:300]}")
+    cells, as_of = latest_shares(adzuna_daily)
+    if cells:
+        st.markdown("<div style='font-size:0.9rem;line-height:1.8;'>" + "".join(
+            f"<span style='white-space:nowrap;margin-right:14px;'><b>{r}</b> {100 * v:.1f}%</span>"
+            for r, v in cells) + "</div>", unsafe_allow_html=True)
+        show_chart(share_figure(adzuna_daily))
+        st.caption(f"Broader developer market; the region filter does not apply. Cards: {as_of}. Chart: weekly "
+                   "averages; weeks with fewer than 4 days of data are not shown." if is_en
+                   else f"Ширший ринок розробників; фільтр регіону тут не діє. Цифри: станом на {as_of}. Графік: "
+                        "середнє за тиждень; тижні з менш ніж 4 днями даних не показані.")
 
 with tab_future:
     if not df_arxiv.empty:
@@ -1585,15 +1615,12 @@ with tab_money:
     @st.cache_data(ttl=600)
     def load_bubble():
         try:
-            out = {"fragility": _fetch_series("bubble_fragility", "US"), "parts": {}, "adzuna": []}
+            out = {"fragility": _fetch_series("bubble_fragility", "US"), "parts": {}}
             for mid in BUBBLE_PARTS:
                 last = (supabase.table("fct_metric_values").select("period_start,value").eq("metric_id", mid)
                         .eq("region", "US").order("period_start", desc=True).limit(1).execute().data)
                 if last:
                     out["parts"][mid] = last[0]
-            out["adzuna"] = (supabase.table("fct_metric_values").select("region,period_start,value,numerator,denominator")
-                             .eq("metric_id", "adzuna_ml_share").order("period_start", desc=True).limit(30).execute().data)
-            out["adzuna_daily"] = {r: _fetch_series("adzuna_ml_share", r) for r in ("US", "GB", "DE", "IN", "SG")}
             return out, None
         except Exception as ex:
             return None, str(ex)[:300]
@@ -1713,28 +1740,6 @@ with tab_money:
                                else "Найвище відношення серед лабораторій-лідерів (за 4 квартали), за звітами SEC, "
                                     "відомими на кожну дату. ◆ = IPO лабораторії. Дані всієї компанії, не лише ШІ.")
 
-        # --- Частка ML серед вакансій розробників по країнах (Adzuna). Динаміку фахівців ШІ
-        # показує головний графік (Indeed AI Tracker, ui_overview.py); тут - лише розріз по країнах.
-        st.markdown("<div style='font-weight:700; font-size:0.9rem; color:#0f172a; margin:6px 0;'>"
-                    + ("ML share of developer postings by country (Adzuna)" if is_en
-                       else "Частка ML серед вакансій розробників по країнах (Adzuna)") + "</div>",
-                    unsafe_allow_html=True)
-        seen, cells = set(), []
-        for r in bubble["adzuna"]:
-            if r["region"] in seen:
-                continue
-            seen.add(r["region"])
-            cells.append(f"<span style='white-space:nowrap;margin-right:14px;'><b>{r['region']}</b> "
-                     f"{100 * float(r['value']):.1f}%</span>")
-        if cells:
-            st.markdown("<div style='font-size:0.9rem;line-height:1.8;'>" + "".join(cells) + "</div>",
-                        unsafe_allow_html=True)
-            show_chart(share_figure(bubble["adzuna_daily"]))
-            st.caption(f"Cards: {bubble['adzuna'][0]['period_start']}. Chart: weekly averages; weeks with fewer "
-                       "than 4 days of data are not shown." if is_en
-                       else f"Цифри: станом на {bubble['adzuna'][0]['period_start']}. Графік: середнє за тиждень; "
-                            "тижні з менш ніж 4 днями даних не показані.")
-
         with st.expander("Methodology: fragility index" if is_en else "Методологія: індекс крихкості"):
             if is_en:
                 st.markdown(r"""
@@ -1742,7 +1747,7 @@ with tab_money:
             * **Components (v0, equal weights):** Moody's Baa credit spread, high-yield spread (history only since late 2023), 10-year Treasury yield, fed funds rate, developer postings relative to all postings on Indeed (US; fewer developers = higher score).
             * **Index:** the mean of the available component scores (at least 2). Zones 0-40 / 40-70 / 70-100 are v0 conventions, not calibrated.
             * **Not a forecast and not investment advice.** It shows how unusual today's financing and hiring conditions are against their own history.
-            * **Sources:** FRED (Federal Reserve Bank of St. Louis); Indeed Hiring Lab via FRED; Adzuna API. Spreads (ICE BofA, Moody's) are shown only as scores, not raw values, because of their licences.
+            * **Sources:** FRED (Federal Reserve Bank of St. Louis); Indeed Hiring Lab via FRED. Spreads (ICE BofA, Moody's) are shown only as scores, not raw values, because of their licences.
             """)
             else:
                 st.markdown(r"""
@@ -1750,7 +1755,7 @@ with tab_money:
             * **Складники (v0, рівні ваги):** кредитний спред Moody's Baa, спред високодохідних облігацій (історія лише з кінця 2023), дохідність 10-річних облігацій США, ставка ФРС, вакансії розробників відносно всіх вакансій на Indeed (США; менше розробників = вищий бал).
             * **Індекс:** середнє наявних балів (щонайменше 2). Зони 0-40 / 40-70 / 70-100 - умовні межі v0, не відкалібровані.
             * **Це не прогноз і не інвестиційна порада.** Індекс показує, наскільки незвичні сьогоднішні умови фінансування й найму порівняно з їхньою власною історією.
-            * **Джерела:** FRED (Federal Reserve Bank of St. Louis); Indeed Hiring Lab через FRED; Adzuna API. Спреди (ICE BofA, Moody's) показано лише як бали, не сирими значеннями, через умови їхніх ліцензій.
+            * **Джерела:** FRED (Federal Reserve Bank of St. Louis); Indeed Hiring Lab через FRED. Спреди (ICE BofA, Moody's) показано лише як бали, не сирими значеннями, через умови їхніх ліцензій.
             """)
 
 
