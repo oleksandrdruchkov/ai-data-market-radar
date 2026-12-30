@@ -762,11 +762,12 @@ with tab_people:
         st.markdown("<div style='font-size:0.9rem;line-height:1.8;'>" + "".join(
             f"<span style='white-space:nowrap;margin-right:14px;'><b>{r}</b> {100 * v:.1f}%</span>"
             for r, v in cells) + "</div>", unsafe_allow_html=True)
-        show_chart(share_figure(adzuna_daily))
-        st.caption(f"Broader developer market; the region filter does not apply. Cards: {as_of}. Chart: weekly "
-                   "averages; weeks with fewer than 4 days of data are not shown." if is_en
-                   else f"Ширший ринок розробників; фільтр регіону тут не діє. Цифри: станом на {as_of}. Графік: "
-                        "середнє за тиждень; тижні з менш ніж 4 днями даних не показані.")
+        with st.expander("Weekly trend" if is_en else "Динаміка по тижнях", expanded=False):
+            show_chart(share_figure(adzuna_daily))
+            st.caption(f"Broader developer market; the region filter does not apply. Cards: {as_of}. Chart: weekly "
+                       "averages; weeks with fewer than 4 days of data are not shown." if is_en
+                       else f"Ширший ринок розробників; фільтр регіону тут не діє. Цифри: станом на {as_of}. Графік: "
+                            "середнє за тиждень; тижні з менш ніж 4 днями даних не показані.")
 
 with tab_future:
     if not df_arxiv.empty:
