@@ -49,6 +49,8 @@ DEBT_SHARE = 0.10        # борг >= 10 % капвитрат за 4 кварт
 EQUITY_SHARE = 0.05      # емісія акцій >= 5 % капвитрат за 4 квартали
 VENDOR_RATIO_PCT = 25.0  # Nvidia: (дебіторка або запаси) / виручка кварталу виросли за рік більш ніж на 25 %
 IPO_WINDOW_DAYS = 365
+# Порожній квартал у цих рядках означає «руху не було», тому сума рахується з наявних
+FINANCING = {"debt_issued", "debt_repaid", "equity_issued", "buybacks"}
 MAX_TTM_SPAN_DAYS = 460  # 4 квартали мають вкладатися в ~15 місяців, інакше є діра у звітах
 IPO_FORMS = {"S-1", "S-1/A", "F-1", "F-1/A", "424B4", "424B1"}
 FLOWS = ("capex", "ocf", "debt_issued", "debt_repaid", "equity_issued", "buybacks", "revenue")
@@ -78,7 +80,7 @@ def ttm_asof(fin: pd.DataFrame, ticker: str, asof: date) -> Ttm | None:
             sub = q[q["period_end"].isin(ends)]
             for m in FLOWS:
                 vals = sub[sub["metric"] == m]
-                if len(vals) == 4:
+                if len(vals) == 4 or (m in FINANCING and len(vals)):
                     out.values[m] = float(vals["value"].sum())
             out.asof_period = ends[-1].isoformat()
             return out
