@@ -212,3 +212,15 @@ def test_hyphen_or_space_does_not_make_another_model():
     assert model_core("EIM-1") == model_core("EIM1") == model_core("EIM 1")
     assert model_core("GPT-5.6 Sol") == model_core("GPT 5.6 Sol")
     assert model_core("EIM1") != model_core("EIM2") and model_core("GPT-5") != model_core("GPT-5.6")
+
+
+def test_blocked_review_statement_needs_all_three_parts():
+    from collectors.boundary_events import reviews_all_blocked
+    good = "Humans review any blocked actions within one week."
+    part = "Humans review a sample of blocked actions."
+    flags = "All high priority flags are escalated to human review."
+    from collectors._card_verify import normalize
+    text = normalize(f"{good} {part} {flags}")
+    assert reviews_all_blocked(good, text) == good
+    assert reviews_all_blocked(part, text) is None and reviews_all_blocked(flags, text) is None
+    assert reviews_all_blocked(good, "nothing here") is None

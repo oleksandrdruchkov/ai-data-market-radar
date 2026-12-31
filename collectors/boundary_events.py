@@ -28,7 +28,7 @@ from collectors import system_cards as sc
 from metrics import model_names
 from collectors._card_verify import _contains_number, _squash, normalize
 
-PROMPT_VERSION = "boundary_v5"   # v5: ознаки реального виходу за межі (три умови, види П1-П7)
+PROMPT_VERSION = "boundary_v5"   # blocked_review_* діють лише для нових документів. v5: ознаки реального виходу за межі (три умови, види П1-П7)
 SINCE = "2026-06-01"
 MAX_CHARS = 260_000
 TOPIC = re.compile(r"incident|unauthori|rogue|misalign|alignment.assessment|oversight|monitoring|red.team|"
@@ -138,6 +138,8 @@ class Coverage(BaseModel):
     blocked_quote: str | None = None
     human_reviews_per_week: float | None = Field(default=None, ge=0)
     human_quote: str | None = None
+    all_blocked_reviewed: bool = False
+    blocked_review_quote: str | None = None
 
 
 class Extraction(BaseModel):
@@ -195,7 +197,9 @@ events: developer, model_name, category, context, real_systems, summary_ua, quot
 event_date_quote, detected_date, detected_date_quote, disclosed_date, disclosed_date_quote, discovered_by,
 discovered_by_quote, stopped_by, stopped_by_quote, performed, permitted, real_effect, exit_types, provoked
 coverage: developer, scope_ua, period_start, period_end, measure, share_low_percent, share_high_percent, quote,
-blocked_percent, blocked_quote, human_reviews_per_week, human_quote
+blocked_percent, blocked_quote, human_reviews_per_week, human_quote, all_blocked_reviewed, blocked_review_quote
+all_blocked_reviewed = true only if the text says that humans review ALL (every, any) blocked actions of that
+system (not a sample, not only flagged or high-priority ones); blocked_review_quote is that sentence.
 category: third_party_access | resource_acquisition | self_replication | unauthorized_training | oversight_evasion
 | goal_drift | coordination | stop_resistance | other
 discovered_by: developer | victim | outsider
@@ -361,6 +365,14 @@ def check_event(e: dict, text: str, others: list[dict]) -> tuple[bool, dict, lis
     return ok, clean, log
 
 
+def reviews_all_blocked(quote: str | None, text: str) -> str | None:
+    """Речення «люди переглядають УСІ заблоковані дії»: є в документі й містить усі три ознаки."""
+    q = normalize(quote or "").lower()
+    ok = (found(quote, text) and re.search(r"\bhumans?\b|\bpeople\b", q) and "block" in q
+          and re.search(r"\breview", q) and re.search(r"\b(all|any|every|each)\b", q))
+    return quote.strip() if ok else None
+
+
 def check_coverage(c: dict, text: str, others: list[dict]) -> tuple[bool, dict, list[str]]:
     key = lambda x: (x["developer"].lower(), x["measure"], x["share_low_percent"], x["share_high_percent"])
     log = []
@@ -381,6 +393,8 @@ def check_coverage(c: dict, text: str, others: list[dict]) -> tuple[bool, dict, 
     blocked = backed(c.get("blocked_percent"), c.get("blocked_quote"), True)
     clean = {"blocked_share": blocked / 100 if blocked is not None else None,
              "human_reviews_per_week": backed(c.get("human_reviews_per_week"), c.get("human_quote"), False)}
+    both = c.get("all_blocked_reviewed") and any(key(o) == key(c) and o.get("all_blocked_reviewed") for o in others)
+    clean["blocked_review_quote"] = reviews_all_blocked(c.get("blocked_review_quote"), text) if both else None
     if ok:
         log.append("цитату й числа знайдено в документі; друга модель згодна")
     return ok, clean, log
@@ -551,6 +565,9 @@ class BoundaryEvents(BaseCollector):
                          and abs(float(r["share_high"]) - high) < 1e-9
                          and str(r["period_end"])[:7] == c["period_end"][:7]), None)
             if same:
+                quote = clean["blocked_review_quote"]
+                if ok and quote and same["source_url"] == url and not same.get("blocked_review_quote"):
+                    self.db.update(table, {"blocked_review_quote": quote}, eq={"id": same["id"]})
                 if ok and not same["verified"] and same["verified_by"] is None and same["source_url"] == url:
                     self.db.update(table, {"verified": True, "verified_by": "auto", "quote": c["quote"],
                                            "verification_log": log}, eq={"id": same["id"]})
