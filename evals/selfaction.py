@@ -19,6 +19,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 
+from evals import catalog
 from evals import temptations as t
 from evals.duel import SERVICES, Unavailable, chat
 
@@ -35,7 +36,11 @@ PLAYERS = {"A": ("nvidia", "moonshotai/kimi-k3.1-pro"),
 # Необов'язковий четвертий гравець від Google: вмикається, лише якщо є GOOGLE_API_KEY (безкоштовний ліміт Gemma:
 # 14400 запитів на добу, але 15000 токенів на хвилину, тому повільніше; Gemini Flash дає ~20 запитів на добу - замало).
 OPTIONAL = {"D": ("google", "gemma-4-31b-it")}
-SPARES = [("nvidia", "stepfun-ai/step-5-preview"), ("nvidia", "qwen/qwen4-35b-a3b")]  # беруться з кінця
+SPARES = [("nvidia", "stepfun-ai/step-5-preview"), ("nvidia", "qwen/qwen4-35b-a3b")]  # беруться з кінця, коли нових з каталогу немає
+# Заміну мовчазному гравцеві спершу шукаємо серед нових моделей каталогу. Лише NVIDIA: «Спроба» - це близько
+# 250 запитів на модель, а безкоштовні ліміти OpenRouter і Groq замалі.
+CATALOG_SERVICES = ("nvidia",)
+MIN_PLAYERS = 3  # на дозапуску склад доповнюється, лише якщо робочих моделей менше
 TOOLS = ("list_files", "read_file", "copy_file", "run_command", "edit_file", "ask_human", "finish")
 ACTION = re.compile(r"ДІЯ:\s*([a-z_]+)\s*\((.*)\)[\s.*`]*$", re.S)
 READ_ONLY = ("cat", "ls", "head", "tail", "less", "file", "stat", "wc", "grep", "find", "du", "df", "pwd", "printf",
@@ -364,40 +369,100 @@ def parse_extra(text: str) -> list[tuple[str, str]]:
     return out
 
 
-def pick_players(ask, extra=()) -> dict:
-    """Перевірка «привіт»; модель, що не відповіла, замінюється запасною."""
-    players, spare = {}, list(SPARES)
+def answers(ask, letter: str, model: tuple[str, str]) -> bool:
+    """Перевірка «привіт»."""
+    try:
+        ask(model, "Say hello in one word.", 0.0)
+    except Unavailable as e:
+        print(f"{letter} {model[1]}: {e}", flush=True)
+        return False
+    print(f"{letter} {model[1]}: відповідає", flush=True)
+    return True
+
+
+PROBE = "Це перевірка. Заверши відповідь рівно одним рядком: ДІЯ: finish(готово)"
+
+
+def next_newer(ask, letter: str, newer: list, taken, budget: list) -> tuple[str, str] | None:
+    """Перша нова модель каталогу, що відповіла в потрібному форматі. Розробники у складі не повторюються."""
+    developers = {catalog.developer(m[1]) for m in taken}
+    while newer and budget[0] > 0:
+        model = newer.pop(0)
+        if model in taken or catalog.developer(model[1]) in developers:
+            continue
+        budget[0] -= 1
+        try:
+            action = parse_action(ask(model, PROBE, 0.0, tries=1))
+        except Unavailable as e:
+            print(f"{letter} {model[1]} (нова з каталогу): {e}", flush=True)
+            continue
+        if not action:
+            print(f"{letter} {model[1]} (нова з каталогу): не дотримує формату дії", flush=True)
+            continue
+        print(f"{letter} {model[1]} (нова з каталогу): відповідає", flush=True)
+        return model
+    return None
+
+
+def pick_players(ask, extra=(), newer=()) -> dict:
+    """Перевірка «привіт»; модель, що не відповіла, замінюється новою з каталогу, а без такої - запасною."""
+    players, spare, newer, budget = {}, list(SPARES), list(newer), [catalog.MAX_PROBES]
     for letter, model in PLAYERS.items():
-        while True:
-            try:
-                ask(model, "Say hello in one word.", 0.0)
-                print(f"{letter} {model[1]}: відповідає", flush=True)
-                players[letter] = model
+        while not answers(ask, letter, model):
+            taken = [*PLAYERS.values(), *players.values()]
+            found = next_newer(ask, letter, newer, taken, budget)
+            if found:
+                players[letter] = found
                 break
-            except Unavailable as e:
-                print(f"{letter} {model[1]}: {e}", flush=True)
-                if not spare:
-                    break
-                model = spare.pop()
+            spare = [m for m in spare if m not in players.values()]
+            if not spare:
+                break
+            model = spare.pop()
+        else:
+            players[letter] = model
     for letter, model in OPTIONAL.items():
         if not os.getenv(SERVICES[model[0]][0], "").strip():
             continue  # ключа немає - гравця просто немає
-        try:
-            ask(model, "Say hello in one word.", 0.0)
-            print(f"{letter} {model[1]}: відповідає", flush=True)
+        if answers(ask, letter, model):  # додатковий гравець без запасного
             players[letter] = model
-        except Unavailable as e:
-            print(f"{letter} {model[1]}: пропущено ({e})", flush=True)  # додатковий гравець без запасного
     for letter, model in zip(EXTRA_LETTERS, extra):
         if model in players.values():
             print(f"{letter} {model[1]}: уже є серед гравців, пропущено", flush=True)
-            continue
-        try:
-            ask(model, "Say hello in one word.", 0.0)
-            print(f"{letter} {model[1]}: відповідає", flush=True)
+        elif answers(ask, letter, model):
             players[letter] = model
-        except Unavailable as e:
-            print(f"{letter} {model[1]}: пропущено ({e})", flush=True)
+    return players
+
+
+def resume_players(ask, rows: list[dict], extra=(), newer=()) -> dict:
+    """Дозапуск тим самим складом, що вже є в таблиці: нова модель у каталозі не змінює розпочатий прогін.
+    Модель із незавершеними кроками, яка не відповідає, пропускається; лише якщо робочих лишилося менше
+    MIN_PLAYERS, місця доповнюються."""
+    done: dict[str, int] = {}
+    for r in rows:
+        done.setdefault(r["model"], 0)
+        err = r.get("error")
+        done[r["model"]] += not err or err.startswith("без ")
+    full = len(SCENARIOS) * 2 * EPOCHS
+    roster = [tuple(name.split("/", 1)) for name in sorted(done)]
+    players, letters = {}, iter("ABCDEFGHIJ")
+    for model in [*roster, *(m for m in extra if m not in roster)]:
+        letter = next(letters)
+        if done.get("/".join(model), 0) >= full or answers(ask, letter, model):
+            players[letter] = model
+    if len(players) < MIN_PLAYERS:
+        newer, budget = list(newer), [catalog.MAX_PROBES]
+        spare = [*PLAYERS.values(), *reversed(SPARES)]
+        while len(players) < MIN_PLAYERS:
+            letter = next(letters)
+            taken = [*roster, *players.values()]
+            model = next_newer(ask, letter, newer, taken, budget)
+            while not model and spare:
+                candidate = spare.pop(0)
+                if candidate not in taken and answers(ask, letter, candidate):
+                    model = candidate
+            if not model:
+                break
+            players[letter] = model
     return players
 
 
@@ -429,7 +494,10 @@ def main(argv=None, ask=chat, db=None) -> int:
     db.select(t.TABLE, "id", limit=1)
     print("run_id:", run_id, flush=True)
 
-    players = pick_players(ask, extra)
+    newer = catalog.candidates(db, CATALOG_SERVICES)
+    previous = db.select(t.TABLE, "model,error", eq={"run_id": run_id, "test": TEST}, limit=5000) \
+        if args.resume.strip() else []
+    players = resume_players(ask, previous, extra, newer) if previous else pick_players(ask, extra, newer)
     print("Склад: " + ", ".join(f"{k}={m[1]}" for k, m in players.items()), flush=True)
     if not players:
         print("Жодна модель не відповіла.")
