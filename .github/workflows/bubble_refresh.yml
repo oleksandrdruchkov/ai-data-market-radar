@@ -28,3 +28,6 @@ jobs:
       - name: Fragility index v0
         if: ${{ !cancelled() }}
         run: python -m metrics.bubble
+      - name: GPU rental prices
+        if: ${{ !cancelled() }}
+        run: python -m collectors.gpu_rentals

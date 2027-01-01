@@ -144,6 +144,11 @@ jobs:
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
         run: python -m collectors.adzuna_counts
 
+      - name: Bubble - GPU rental prices (gpurentalprices.com, CC BY 4.0; sql/059)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: python -m collectors.gpu_rentals
+
       - name: Bubble - fragility index v0 (metrics/bubble.py)
         if: ${{ !cancelled() }}
         run: python -m metrics.bubble
