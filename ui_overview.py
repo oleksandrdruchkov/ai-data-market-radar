@@ -53,6 +53,7 @@ ECI_STALE_DAYS = 90
 AA_MIN_PAIRS = 8
 
 C_AUTONOMY = "#7F77DD"
+C_ESTIMATE = "#B3ADEB"
 C_PEOPLE = "#1D9E75"
 C_MONEY = "#854F0B"
 C_OWN, C_DEBT, C_EQUITY = "#B4B2A9", "#EF9F27", "#D85A30"
@@ -381,6 +382,27 @@ def trend_series(aut: dict, new_set: pd.DataFrame, measured: pd.DataFrame, eci: 
     return out, unit
 
 
+def estimated_trend(aut: dict, new_set: pd.DataFrame, data: dict, today: pd.Timestamp):
+    """Тенденція з оцінкою за ECI, однакова для обох виглядів графіка.
+    Повертає (таблиця trend_series, години GPT-2, балів ECI на подвоєння, пар, скориговано AA, запасне джерело)."""
+    adjusted, corrected = with_aa_correction(data["eci"], data.get("aa"))
+    per_doubling, pairs = eci_per_doubling(data.get("combined"), adjusted)
+    filled, backup = with_backup(data["eci"], data.get("aa"))
+    if backup:                                  # нові моделі з AA додаються до скоригованих балів
+        adjusted = pd.concat([adjusted, filled[filled["display_name"].isin(backup["names"])]],
+                             ignore_index=True)
+    trend, unit = trend_series(aut, new_set, data.get("combined"), adjusted, today, per_doubling)
+    return trend, unit, per_doubling, pairs, corrected, backup
+
+
+def eci_tail(trend: pd.DataFrame, unit: float) -> pd.DataFrame:
+    """Лише оцінена частина тенденції (після останнього виміру METR) у годинах: колонки hours, name."""
+    if trend.empty:
+        return pd.DataFrame(columns=["hours", "name"])
+    t = trend[trend["estimate"].astype(bool)]
+    return pd.DataFrame({"hours": t["units"] * unit, "name": t["name"]}, index=t.index)
+
+
 def simple_figure(trend: pd.DataFrame, unit: float, is_en: bool) -> go.Figure:
     """Головний вигляд: одна суцільна лінія - у скільки разів більше завдання, ніж у GPT-2."""
     fig = go.Figure()
@@ -634,14 +656,8 @@ def render_growth(sb, is_en: bool) -> None:
                                 "is an estimate.",
                                 "Наскільки довші завдання виконує ШІ, ніж GPT-2 (2019). Найсвіжіша частина - оцінка."))
         with chart_slot:
-            adjusted, corrected = with_aa_correction(data["eci"], data.get("aa"))
-            per_doubling, pairs = eci_per_doubling(data.get("combined"), adjusted)
-            filled, backup = with_backup(data["eci"], data.get("aa"))
-            if backup:                                  # нові моделі з AA додаються до скоригованих балів
-                adjusted = pd.concat([adjusted, filled[filled["display_name"].isin(backup["names"])]],
-                                     ignore_index=True)
-            trend, unit = trend_series(aut, new_set, data.get("combined"), adjusted, pd.Timestamp.today(),
-                                       per_doubling)
+            trend, unit, per_doubling, pairs, corrected, backup = estimated_trend(
+                aut, new_set, data, pd.Timestamp.today())
             show_chart(simple_figure(trend, unit, is_en))
         note = trend_note(is_en, estimate_range(trend, data["eci"], per_doubling), per_doubling, pairs, corrected)
         note += aa_note(data.get("aa"), backup, is_en)
@@ -687,6 +703,7 @@ def render_growth(sb, is_en: bool) -> None:
                 "від ×%{customdata[1]:.1f} до ×%{customdata[2]:.1f} між країнами<extra></extra>")))
     # --- автономність
     b0 = aut["base"]
+    y_top = 3.1                                        # log10; росте, якщо оцінка виходить за ×1000
     if b0 and not math.isnan(b0):
         meas = aut["measured"]
         fig.add_trace(go.Scatter(
@@ -714,8 +731,29 @@ def render_growth(sb, is_en: bool) -> None:
                                  "%{x|%m.%Y} · оновлений тест METR<br>%{text}<br>×%{y:.0f}<extra></extra>")))
             last_y = new_set["value_hours"].iloc[-1] / b0
             label = chart_label(leaders, top, new_set.index[-1], is_en)
+            label_x = new_set.index[-1]
+            # --- оцінка за ECI після останнього виміру METR (штрихова, не вимір)
+            trend, unit, per_doubling, pairs, _, _ = estimated_trend(aut, new_set, data, pd.Timestamp.today())
+            tail = eci_tail(trend, unit)
+            if not tail.empty:
+                xs = [new_set.index[-1]] + list(tail.index)
+                ys = [last_y] + list(tail["hours"] / b0)
+                tips = [""] + [f"{short_name(n)}: ≈ {count_text(h)} " + _t(is_en, "h", "год")
+                               for h, n in zip(tail["hours"], tail["name"])]
+                fig.add_trace(go.Scatter(
+                    x=xs, y=ys, mode="lines+markers", line=dict(color=C_ESTIMATE, width=2, dash="dash"),
+                    marker=dict(size=[0] + [6] * len(tail), symbol="diamond-open"),
+                    name=_t(is_en, "estimate from ECI", "оцінка за ECI"), legendrank=2, text=tips,
+                    hovertemplate=_t(is_en, "%{x|%b %Y} · estimate from ECI<br>%{text}<br>×%{y:.0f}<extra></extra>",
+                                     "%{x|%m.%Y} · оцінка за ECI<br>%{text}<br>×%{y:.0f}<extra></extra>")))
+                end = tail.iloc[-1]
+                last_y, label_x = ys[-1], xs[-1]
+                y_top = max(y_top, math.log10(last_y) + 0.15)
+                label = (f"<b>≈ {count_text(end['hours'])} " + _t(is_en, "h", "год") + f" · {short_name(end['name'])}"
+                         + _t(is_en, " (estimate)", " (оцінка)") + "</b><br>"
+                         + f"{new_set.index[-1]:%m.%Y}: {leader_label(leaders, is_en)}")
             if label:                                  # на логарифмічній осі y анотації - це log10
-                fig.add_annotation(x=new_set.index[-1], y=math.log10(last_y), text=label,
+                fig.add_annotation(x=label_x, y=math.log10(last_y), text=label,
                                    showarrow=True, arrowhead=0, arrowwidth=1, arrowcolor=C_AUTONOMY,
                                    ax=-22, ay=12, xanchor="right", font=dict(size=11, color="#0f172a"),
                                    bgcolor="rgba(255,255,255,0.9)")
@@ -739,9 +777,10 @@ def render_growth(sb, is_en: bool) -> None:
                       font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI", color="#0f172a", size=10),
                       legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, font=dict(size=10),
                                   itemwidth=30, tracegroupgap=0, traceorder="normal", bgcolor="rgba(255,255,255,0)"),
-                      yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False, range=[-0.03, 3.1],
-                                 tickvals=[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
-                                 ticktext=["×1", "×2", "×5", "×10", "×20", "×50", "×100", "×200", "×500", "×1000"]),
+                      yaxis=dict(type="log", gridcolor="#f1f5f9", automargin=False, range=[-0.03, y_top],
+                                 tickvals=[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000],
+                                 ticktext=["×1", "×2", "×5", "×10", "×20", "×50", "×100", "×200", "×500", "×1000",
+                                           "×2000", "×5000", "×10000"]),
                       xaxis=dict(gridcolor="#f8fafc", range=[BASE_MONTH - pd.DateOffset(days=20), x_end],
                                  dtick="M12", tickformat="%Y"))
     with chart_slot:
@@ -771,6 +810,10 @@ def render_growth(sb, is_en: bool) -> None:
                        f"20.11.2026), де до старих завдань додано довші й складніші. Зі суцільною лінією вона не "
                        f"з'єднана: перша точка нижча, бо змінився тест, а не впали здатності. "
                        f"Джерела: METR через Epoch AI (CC BY 4.0), METR.")
+            tail_en += (" Dashed line: an estimate from Epoch ECI (and Artificial Analysis) for newer models METR "
+                        "has not measured; not a measurement, good to an order of size only.")
+            tail_ua += (" Штрихова лінія: оцінка за Epoch ECI (та Artificial Analysis) для новіших моделей, які "
+                        "METR не вимірювала. Це не вимір, вірити їй можна лише щодо порядку величини.")
         else:
             tail_en = (f"After {aut['last_measured']:%b %Y} — estimate from Epoch ECI: log10(1 + T50 min) = "
                        f"{aut['a']:.2f} + {aut['b']:.4f} × ECI (R² {aut['r2']:.2f}, {aut['n']} months), band ±2σ. "
