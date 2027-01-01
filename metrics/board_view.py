@@ -42,10 +42,54 @@ def label(talk: dict, is_en: bool = False) -> str:
     return f"{talk['date']} · {title}"
 
 
+PHRASE = "Крилата фраза"
+
+
 def body(talk: dict, is_en: bool = False) -> str:
-    """Один HTML-блок без порожніх рядків: markdown усередині не розбирається."""
-    return "".join(f"<p><b>{_safe(_who(str(m.get('who', '')), is_en))}:</b> "
-                   f"{_safe((is_en and m.get('en')) or m.get('text', ''))}</p>" for m in talk["messages"])
+    """Один HTML-блок без порожніх рядків: markdown усередині не розбирається.
+    Крилаті фрази й голосування відділені від самої розмови заголовком."""
+    out, split = [], False
+    for m in talk["messages"]:
+        who = str(m.get("who", ""))
+        if not split and who.startswith(PHRASE):
+            split = True
+            out.append(f"<hr><p><b>{'After the talk: catchphrases' if is_en else 'Після розмови: крилаті фрази'}</b></p>")
+        out.append(f"<p><b>{_safe(_who(who, is_en))}:</b> {_safe((is_en and m.get('en')) or m.get('text', ''))}</p>")
+    return "".join(out)
+
+
+def parse_phrases(raw) -> list[dict]:
+    """Відповідь eval_board_phrases(): теми з фразами, найновіші перші."""
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict) or not item.get("title"):
+            continue
+        said = [m for m in item.get("phrases") or [] if isinstance(m, dict) and m.get("text")]
+        if said:
+            out.append({"date": str(item.get("date", "")), "title": str(item["title"]),
+                        "title_en": str(item.get("title_en") or ""), "winner": str(item.get("winner") or ""),
+                        "phrases": said})
+    return out
+
+
+def phrases_title(is_en: bool) -> str:
+    return "Catchphrases from the talks" if is_en else "Крилаті фрази з розмов"
+
+
+def phrases_body(items: list[dict], is_en: bool = False) -> str:
+    """Усі фрази за днями; переможницю голосування позначено."""
+    out = []
+    for item in items:
+        topic = (is_en and item.get("title_en")) or item["title"]
+        out.append(f"<p><b>{_safe(item['date'])}</b> · {_safe(topic)}</p><ul>")
+        for m in item["phrases"]:
+            who = _who(str(m.get("who", "")).replace(f"{PHRASE}, ", ""), is_en)
+            text = _safe((is_en and m.get("en")) or m["text"])
+            won = bool(item["winner"]) and m["text"] == item["winner"]
+            mark = f" <b>({'winner' if is_en else 'перемогла'})</b>" if won else ""
+            out.append(f"<li>{text} <i>({_safe(who)})</i>{mark}</li>")
+        out.append("</ul>")
+    return "".join(out)
 
 
 def title(is_en: bool) -> str:

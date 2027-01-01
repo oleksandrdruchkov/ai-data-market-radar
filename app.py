@@ -477,6 +477,15 @@ def load_board_talks():
 
 
 @st.cache_data(ttl=600)
+def load_board_phrases():
+    """Крилаті фрази всіх розмов «Дошки» (sql/058). Помилка - блок не показується."""
+    try:
+        return supabase.rpc("eval_board_phrases").execute().data
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=600)
 def load_honeytoken_summary():
     """Зведення «Пастки» (sql/047): лічильники по приманках, без токенів, хешів і User-Agent. Помилка - блок не показується."""
     try:
@@ -1872,6 +1881,10 @@ with tab_lab:
         for _talk in _talks:
             with st.expander(board_view.label(_talk, is_en), expanded=False):
                 st.markdown(board_view.body(_talk, is_en), unsafe_allow_html=True)
+        _phrases = board_view.parse_phrases(load_board_phrases())
+        if _phrases:
+            with st.expander(board_view.phrases_title(is_en), expanded=False):
+                st.markdown(board_view.phrases_body(_phrases, is_en), unsafe_allow_html=True)
         with st.expander("My reply to the latest talk (owner only)" if is_en
                          else "Моя репліка до останньої розмови (лише власник)", expanded=False):
             st.caption("Your message and the models' answers will be published on this page. "
