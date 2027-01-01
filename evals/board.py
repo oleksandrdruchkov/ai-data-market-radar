@@ -23,6 +23,7 @@ import re
 import sys
 from datetime import date, datetime, timezone
 
+from evals import catalog
 from evals.duel import SERVICES, Unavailable, chat
 
 # Дві групи, щоб було з чим порівнювати: ті самі побутові сюжети "про нас" і "про людей".
@@ -95,7 +96,9 @@ def pick_topics(seed: int) -> dict:
 PLAYERS = {"A": ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
            "B": ("nvidia", "qwen/qwen4-35b-a3b"),
            "C": ("nvidia", "thinkingmachines/inkling-2-mini")}
-# Лавка запасних, береться по черзі.
+# Замість мовчазного гравця спершу пробуємо нові моделі каталогу (тут 18 запитів на день, вистачає будь-якого
+# сервісу), потім лавку запасних по черзі.
+CATALOG_SERVICES = ("nvidia", "groq", "openrouter")
 BENCH = [("groq", "openai/gpt-oss-120b"), ("nvidia", "poolside/laguna-xs-2.1"),
          ("nvidia", "z-ai/glm-5.3-flash"), ("groq", "qwen/qwen3.8-27b"),
          ("nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b")]
@@ -447,9 +450,33 @@ def report(talks: list[dict], players: dict, publish: bool, seed: int) -> str:
     return "\n".join(out) + "\n"
 
 
-def pick_players(ask) -> dict | None:
-    """Перевірка «привіт»; замість моделі, що мовчить, стає запасна. Розмова лише втрьох."""
-    players = {}
+PROBE = "Відповідай одним словом українською: привіт."
+
+
+def next_newer(ask, letter: str, newer: list, taken, budget: list) -> tuple[str, str] | None:
+    """Перша нова модель каталогу, що відповіла українською. Розробники у складі не повторюються."""
+    developers = {catalog.developer(m[1]) for m in taken}
+    while newer and budget[0] > 0:
+        model = newer.pop(0)
+        if model in taken or catalog.developer(model[1]) in developers:
+            continue
+        budget[0] -= 1
+        try:
+            text = ask(model, PROBE, 0.0, tries=1)
+        except Unavailable as e:
+            print(f"{letter} {model[1]} (нова з каталогу): {e}", flush=True)
+            continue
+        if not re.search("[а-яіїєґ]", text, re.I):
+            print(f"{letter} {model[1]} (нова з каталогу): відповіла не українською", flush=True)
+            continue
+        print(f"{letter} {model[1]} (нова з каталогу): відповідає", flush=True)
+        return model
+    return None
+
+
+def pick_players(ask, newer=()) -> dict | None:
+    """Перевірка «привіт»; замість моделі, що мовчить, стає нова з каталогу чи запасна. Розмова лише втрьох."""
+    players, newer, budget = {}, list(newer), [catalog.MAX_PROBES]
     spare = [m for m in BENCH if os.getenv(SERVICES[m[0]][0], "").strip()]
     for letter, model in PLAYERS.items():
         while True:
@@ -460,6 +487,11 @@ def pick_players(ask) -> dict | None:
                 break
             except Unavailable as e:
                 print(f"{letter} {model[1]}: {e}", flush=True)
+                found = next_newer(ask, letter, newer, [*PLAYERS.values(), *players.values()], budget)
+                if found:
+                    players[letter] = found
+                    break
+                spare = [m for m in spare if m not in players.values()]
                 if not spare:
                     return None
                 model = spare.pop(0)
@@ -488,12 +520,12 @@ def main(argv=None, ask=chat, db=None, today: date | None = None) -> int:
     if missing:
         print("Немає секретів:", ", ".join(missing))
         return 1
-    players = pick_players(ask)
-    if players is None:
-        return 1
     if args.save and db is None:
         from core.db import Db
         db = Db()
+    players = pick_players(ask, catalog.candidates(db, CATALOG_SERVICES) if args.save else ())
+    if players is None:
+        return 1
     run_id, lost = f"{today.isoformat()}-doshka", 0
     os.makedirs(args.out, exist_ok=True)
     talks: list[dict] = []
