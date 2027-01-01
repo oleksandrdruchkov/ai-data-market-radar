@@ -704,6 +704,7 @@ def render_growth(sb, is_en: bool) -> None:
     # --- автономність
     b0 = aut["base"]
     y_top = 3.1                                        # log10; росте, якщо оцінка виходить за ×1000
+    tail = pd.DataFrame()                              # оцінка за ECI, якщо її намальовано
     if b0 and not math.isnan(b0):
         meas = aut["measured"]
         fig.add_trace(go.Scatter(
@@ -792,6 +793,14 @@ def render_growth(sb, is_en: bool) -> None:
                 + f"<span style='{sq}background:{C_DEBT}'></span>" + _t(is_en, "debt", "борг")
                 + f"<span style='{sq}background:{C_EQUITY}'></span>" + _t(is_en, "share sales", "продаж акцій")
                 + "</div>", unsafe_allow_html=True)
+    if not new_set.empty and not tail.empty:           # пояснення штрихової частини, лише коли вона є
+        st.caption(_t(is_en,
+                      "There is no single stable measure of AI abilities yet. The solid and dotted lines are based "
+                      "on METR measurements; the newest, dashed part is an estimate from model test scores, not a "
+                      "measurement.",
+                      "Єдиного сталого вимірювача здібностей ШІ поки немає. Суцільна й крапкова лінії спираються на "
+                      "виміри METR, а найсвіжіша штрихова частина є оцінкою за тестовими балами моделей, а не "
+                      "виміром."))
 
     render_how(data, leaders, top, is_en)
 
