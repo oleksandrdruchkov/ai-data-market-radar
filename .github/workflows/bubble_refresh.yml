@@ -36,3 +36,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: python -m collectors.chip_sales
+      - name: AI chip owners (Epoch; sql/063)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: python -m collectors.chip_owners
