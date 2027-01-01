@@ -1708,7 +1708,7 @@ with tab_money:
                 f"<div style='background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;'>"
             f"<div style='font-size:0.7rem;color:#64748b;font-weight:700;text-transform:uppercase;'>"
             f"{'Fragility' if is_en else 'Крихкість'} · {cur['period_start'].date()}</div>"
-            f"<div style='font-size:2.2rem;font-weight:800;color:{color};line-height:1.1;'>{cur['value']:.0f}"
+            f"<div style='font-size:2.2rem;font-weight:800;color:{color};line-height:1.1;'>{cur['value']:.1f}"
             f"<span style='font-size:0.9rem;color:#64748b;'> / 100</span></div>"
             f"<div style='font-size:0.85rem;font-weight:700;color:{color};'>{label}</div>"
             f"<div style='font-size:0.7rem;color:#64748b;margin-top:4px;'>"
