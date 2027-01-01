@@ -1,6 +1,6 @@
 """
 metrics/bubble.py
-Індекс крихкості інвестиційної бульбашки ШІ, версія v0 -> fct_metric_values (щодня, region='US').
+Індекс крихкості інвестиційної бульбашки ШІ, версія v1 -> fct_metric_values (щодня, region='US').
 
 Складники (бал 0-100 кожен, більше = напруженіше):
   bubble_score_credit   fred_baa10y                           вищий спред = кредитори нервують
@@ -8,6 +8,10 @@ metrics/bubble.py
   bubble_score_rate10y  fred_ust10y                           дорожчі довгі гроші
   bubble_score_policy   fred_fed_funds                        дорожчі короткі гроші
   bubble_score_devjobs  indeed_softdev / indeed_total (US)    розробників шукають менше, ніж ринок загалом
+  bubble_score_capex    bubble_capex_ocf                      капвидатки випереджають заробіток (з v1)
+      bubble_capex_ocf = сума капвидаток / сума операційного грошового потоку MSFT, GOOGL, META, AMZN
+      за 4 квартали, лише зі звітів SEC, поданих до цієї дати (грошові капвидатки, без фінансового лізингу).
+      Бал з'являється з жовтня 2021, тож перші роки його історія дуже коротка.
 Зведений:
   bubble_fragility      середнє наявних балів (рівні ваги), якщо балів >= MIN_COMPONENTS
 
@@ -33,11 +37,12 @@ import logging
 import pandas as pd
 
 from core.db import Db
+from metrics.funding_ladder import ttm_asof, _load
 
 log = logging.getLogger("radar.metrics.bubble")
 
 RUN_LABEL = "metrics_bubble"
-METHOD_VERSION = "v0"
+METHOD_VERSION = "v1"
 REGION = "US"
 MIN_HISTORY = 250          # ~рік робочих днів
 MAX_FFILL_DAYS = 14
@@ -51,8 +56,42 @@ COMPONENTS = {
     "bubble_score_rate10y": (("fred_ust10y",), +1),
     "bubble_score_policy": (("fred_fed_funds",), +1),
     "bubble_score_devjobs": (("indeed_softdev_postings", "indeed_total_postings"), -1),   # відношення
+    "bubble_score_capex": (("bubble_capex_ocf",), +1),
 }
 INPUTS = sorted({m for ins, _ in COMPONENTS.values() for m in ins})
+
+CAPEX_METRIC = "bubble_capex_ocf"          # рахується тут зі звітів SEC, а не збирається
+BUYERS = ("MSFT", "GOOGL", "META", "AMZN")  # найбільші покупці обчислень
+MAX_REPORT_AGE_DAYS = 200                   # якщо звіт компанії старіший, ряд обривається
+
+
+def capex_ocf_series(fin: pd.DataFrame, today) -> pd.Series:
+    """Чиста функція: щоденне відношення капвидаток до грошового потоку, відоме на кожну дату.
+    Значення є лише тоді, коли всі BUYERS мають 4 свіжі квартали."""
+    if fin.empty:
+        return pd.Series(dtype=float)
+    fin = fin[fin["ticker"].isin(BUYERS) & fin["metric"].isin(["capex", "ocf"])]
+    if fin.empty:
+        return pd.Series(dtype=float)
+    changes, values = sorted(set(fin["filed_date"])), {}
+    for d in changes:                       # значення змінюється лише в дні подання звітів
+        capex = ocf = 0.0
+        for t in BUYERS:
+            ttm = ttm_asof(fin, t, d)
+            if ttm is None or not {"capex", "ocf"} <= ttm.values.keys():
+                break
+            if (d - pd.Timestamp(ttm.asof_period).date()).days > MAX_REPORT_AGE_DAYS:
+                break
+            capex += abs(ttm.values["capex"])
+            ocf += ttm.values["ocf"]
+        else:
+            if ocf > 0:
+                values[pd.Timestamp(d)] = round(capex / ocf, 4)
+    if not values:
+        return pd.Series(dtype=float)
+    s = pd.Series(values)
+    end = min(pd.Timestamp(today), s.index.max() + pd.Timedelta(days=MAX_REPORT_AGE_DAYS))
+    return s.reindex(pd.date_range(s.index.min(), end, freq="D")).ffill()
 
 
 def expanding_score(s: pd.Series, direction: int, min_history: int = MIN_HISTORY) -> pd.Series:
@@ -136,17 +175,32 @@ def load_inputs(db: Db) -> dict[str, pd.Series]:
     return raw
 
 
+def load_capex(db: Db) -> pd.Series:
+    fin = _load(db, "fct_lab_financials", "id,ticker,metric,period_type,period_end,value,filed_date")
+    return capex_ocf_series(fin, pd.Timestamp.today().normalize())
+
+
 def run(db: Db | None = None, raw: dict[str, pd.Series] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     db = db or Db()
     run_id = db.start_run(RUN_LABEL, METHOD_VERSION)
     try:
-        raw = raw if raw is not None else load_inputs(db)
+        if raw is None:
+            raw = load_inputs(db)
+            raw.pop(CAPEX_METRIC, None)      # завжди перераховується зі звітів
+            capex = load_capex(db)
+            if len(capex):
+                raw[CAPEX_METRIC] = capex
         df = build_scores(raw)
         rows = to_rows(df, run_id)
-        prev = db.select("fct_metric_values", "period_start", eq={"metric_id": "bubble_fragility", "region": REGION},
+        if CAPEX_METRIC in raw:
+            rows += [{"metric_id": CAPEX_METRIC, "period_start": d.date().isoformat(), "period_end": d.date().isoformat(),
+                      "region": REGION, "value": float(v), "is_estimate": False,
+                      "method_version": METHOD_VERSION, "run_id": run_id} for d, v in raw[CAPEX_METRIC].items()]
+        prev = db.select("fct_metric_values", "period_start,method_version", eq={"metric_id": "bubble_fragility", "region": REGION},
                          order="period_start", desc=True, limit=1)
-        if prev:   # історія вже записана: бали минулих днів не змінюються, оновлюємо хвіст
+        # нова версія методу - переписуємо всю лінію, щоб не змішувати v0 і v1
+        if prev and prev[0].get("method_version") == METHOD_VERSION:   # історія вже записана: бали минулих днів не змінюються, оновлюємо хвіст
             cutoff = (pd.Timestamp(str(prev[0]["period_start"])[:10]) - pd.Timedelta(days=REWRITE_DAYS)).date().isoformat()
             rows = [r for r in rows if r["period_start"] >= cutoff]
         if rows:
