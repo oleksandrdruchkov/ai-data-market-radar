@@ -97,6 +97,11 @@ jobs:
         timeout-minutes: 10
         run: python -m collectors.epoch_compute
 
+      - name: AI chips sold (Epoch; sql/062)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: python -m collectors.chip_sales
+
       - name: Free models catalog (OpenRouter, NVIDIA, Groq; sql/038)
         if: ${{ !cancelled() }}
         timeout-minutes: 5
