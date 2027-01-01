@@ -1,6 +1,6 @@
 """
 ui_chips.py
-Графік «Скільки чипів для ШІ продано» (під перемикачем «Більше»): наростаючий підсумок з 2022 р.
+Графік «Скільки чипів для ШІ поставлено» (під перемикачем «Більше»): наростаючий підсумок з 2022 р.
 в еквівалентах H100, стовпчики за виробниками. Дані пише collectors/chip_sales.py.
 Виробники звітують із різним запізненням: повним вважається останній квартал, дані за який є
 в усіх; пізніші стовпчики бліді.
@@ -69,7 +69,7 @@ def render_chips(sb, is_en: bool, show_chart) -> None:
         return
     t = lambda en, ua: en if is_en else ua
     st.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin:14px 0 2px;'>"
-                + t("AI chips sold, running total", "Скільки чипів для ШІ продано (разом з 2022)")
+                + t("AI chips delivered, running total", "Скільки чипів для ШІ поставлено (разом з 2022)")
                 + "</div>", unsafe_allow_html=True)
     n, p = units.loc[full_to].sum() / 1e6, h100e.loc[full_to].sum() / 1e6
     st.markdown(t(f"By {full_to:%d.%m.%Y}: **≈ {_num(n, is_en)} million chips**, with the computing power of "
@@ -78,8 +78,8 @@ def render_chips(sb, is_en: bool, show_chart) -> None:
                   f"**≈ {_num(p, is_en)} млн чипів H100**."))
     show_chart(figure(h100e, full_to, is_en))
     st.caption(t("Bar height is computing power in H100 equivalents. Pale bars are incomplete: not every maker "
-                 "has data yet. Sold is not the same as working now. Sales before 2022 are not counted; AMD, "
+                 "has data yet. Delivered is not the same as working now. Deliveries before 2022 are not counted; AMD, "
                  "Amazon, Huawei and Cambricon only from 2024. Estimates. Source: Epoch AI (CC BY 4.0).",
                  "Висота стовпчика - потужність в еквівалентах H100. Бліді стовпчики неповні: дані є ще не в усіх "
-                 "виробників. Продано - не означає, що зараз працює. Продажі до 2022 року не враховані; AMD, "
+                 "виробників. Поставлено - не означає, що зараз працює. Поставки до 2022 року не враховані; AMD, "
                  "Amazon, Huawei і Cambricon - лише з 2024. Це оцінки. Джерело: Epoch AI (CC BY 4.0)."))
