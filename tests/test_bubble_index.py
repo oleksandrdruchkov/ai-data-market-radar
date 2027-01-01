@@ -53,3 +53,22 @@ def test_long_gap_restarts_history():
     df = bubble.build_scores({"fred_baa10y": s.dropna(), "fred_ust10y": _series([1.0] * 70)}, min_history=5)
     first = df["bubble_score_credit"].first_valid_index()
     assert first >= pd.Timestamp("2020-02-20")        # бал лише після дірки довшої за 14 днів
+
+
+def _filings(ocf_by_ticker):
+    rows = []
+    ends = pd.to_datetime(["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"])
+    for t, ocf in ocf_by_ticker.items():
+        for end in ends:
+            for metric, value in (("capex", 10.0), ("ocf", ocf)):
+                rows.append({"ticker": t, "metric": metric, "period_type": "quarter", "period_end": end.date(),
+                             "value": value, "filed_date": (end + pd.Timedelta(days=30)).date()})
+    return pd.DataFrame(rows)
+
+
+def test_capex_ocf_waits_for_all_filings_and_stops_when_stale():
+    fin = _filings({t: 20.0 for t in bubble.BUYERS})
+    s = bubble.capex_ocf_series(fin, pd.Timestamp("2027-01-01"))
+    assert s.index.min() == pd.Timestamp("2026-01-30") and s.iloc[-1] == 0.5      # не раніше дати подання
+    assert s.index.max() == pd.Timestamp("2026-01-30") + pd.Timedelta(days=bubble.MAX_REPORT_AGE_DAYS)
+    assert bubble.capex_ocf_series(fin[fin["ticker"] != "AMZN"], pd.Timestamp("2027-01-01")).empty

@@ -46,6 +46,7 @@ sql/033_oversight_and_events.sql        покриття наглядом і ж�
 sql/034_boundary_events_auto.sql        автопідтвердження подій і покриття (collectors/boundary_events.py)
 sql/036_epoch_rli_open_lag.sql          Remote Labor Index і відставання відкритих моделей (Epoch)
 sql/059_gpu_rentals.sql                 ціни оренди GPU (gpurentalprices.com)
+sql/060_bubble_capex.sql                індекс крихкості v1: капвидатки / грошовий потік
 collectors/system_cards.py              збирач карток Anthropic / OpenAI
 collectors/_card_verify.py              механічна перевірка (цитати, числа, друга модель) - без моделі
 metrics/autonomy.py                     розрахунок показників у fct_metric_values
