@@ -40,6 +40,7 @@ MODELS = {
     "gpu_rent_h200": {"h200"},
     "gpu_rent_b200": {"b200"},
     "gpu_rent_b300": {"b300"},
+    "gpu_rent_mi300x": {"mi300x"},
 }
 PREMIUM = "gpu_premium_b200_h100"
 

@@ -47,6 +47,7 @@ sql/034_boundary_events_auto.sql        автопідтвердження по�
 sql/036_epoch_rli_open_lag.sql          Remote Labor Index і відставання відкритих моделей (Epoch)
 sql/059_gpu_rentals.sql                 ціни оренди GPU (gpurentalprices.com)
 sql/060_bubble_capex.sql                індекс крихкості v1: капвидатки / грошовий потік
+sql/061_gpu_rentals_amd.sql             ціни оренди GPU: AMD MI300X
 collectors/system_cards.py              збирач карток Anthropic / OpenAI
 collectors/_card_verify.py              механічна перевірка (цитати, числа, друга модель) - без моделі
 metrics/autonomy.py                     розрахунок показників у fct_metric_values
