@@ -107,6 +107,11 @@ jobs:
         timeout-minutes: 10
         run: python -m collectors.chip_owners
 
+      - name: AI data centers (Epoch; sql/064)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: python -m collectors.data_centers
+
       - name: Free models catalog (OpenRouter, NVIDIA, Groq; sql/038)
         if: ${{ !cancelled() }}
         timeout-minutes: 5

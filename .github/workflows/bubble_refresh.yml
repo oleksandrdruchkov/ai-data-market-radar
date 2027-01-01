@@ -40,3 +40,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: python -m collectors.chip_owners
+      - name: AI data centers (Epoch; sql/064)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: python -m collectors.data_centers

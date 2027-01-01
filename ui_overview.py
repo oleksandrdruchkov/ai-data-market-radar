@@ -34,6 +34,7 @@ from metrics.people import people_growth
 from metrics.people_hour import line as people_hour_line
 
 import ui_chips
+import ui_datacenters
 
 from metrics.freshness import as_of_note
 
@@ -796,6 +797,7 @@ def render_growth(sb, is_en: bool) -> None:
                 + f"<span style='{sq}background:{C_EQUITY}'></span>" + _t(is_en, "share sales", "продаж акцій")
                 + "</div>", unsafe_allow_html=True)
     ui_chips.render_chips(sb, is_en, show_chart)
+    ui_datacenters.render_datacenters(sb, is_en, show_chart)
     if not new_set.empty and not tail.empty:           # пояснення штрихової частини, лише коли вона є
         st.caption(_t(is_en,
                       "There is no single stable measure of AI abilities yet. The solid and dotted lines are based "
