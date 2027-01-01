@@ -72,3 +72,14 @@ def test_capex_ocf_waits_for_all_filings_and_stops_when_stale():
     assert s.index.min() == pd.Timestamp("2026-01-30") and s.iloc[-1] == 0.5      # не раніше дати подання
     assert s.index.max() == pd.Timestamp("2026-01-30") + pd.Timedelta(days=bubble.MAX_REPORT_AGE_DAYS)
     assert bubble.capex_ocf_series(fin[fin["ticker"] != "AMZN"], pd.Timestamp("2027-01-01")).empty
+
+
+def test_late_indeed_data_keeps_component():
+    n = 100
+    raw = {"fred_ust10y": _series(np.linspace(1, 2, n + 30)),
+           "indeed_softdev_postings": _series(np.linspace(100, 50, n)),
+           "indeed_total_postings": _series([100.0] * n)}
+    last = bubble.build_scores(raw, min_history=10).iloc[-1]      # Indeed відстає на 30 днів
+    assert last["_n"] == 2 and not np.isnan(last["bubble_score_devjobs"])
+    raw["fred_ust10y"] = _series(np.linspace(1, 2, n + 40))       # довше 35 днів - складник випадає
+    assert np.isnan(bubble.build_scores(raw, min_history=10).iloc[-1]["bubble_score_devjobs"])

@@ -1668,6 +1668,9 @@ with tab_money:
         try:
             out = {"fragility": _fetch_series("bubble_fragility", "US"), "parts": {},
                    "capex": _fetch_series("bubble_capex_ocf", "US")}
+            seen = (supabase.table("fct_metric_values").select("period_start").eq("metric_id", "indeed_softdev_postings")
+                    .eq("region", "US").order("period_start", desc=True).limit(1).execute().data)
+            out["indeed_last"] = str(seen[0]["period_start"])[:10] if seen else None
             for mid in BUBBLE_PARTS:
                 last = (supabase.table("fct_metric_values").select("period_start,value").eq("metric_id", mid)
                         .eq("region", "US").order("period_start", desc=True).limit(1).execute().data)
@@ -1682,7 +1685,7 @@ with tab_money:
 
     st.markdown("<br>", unsafe_allow_html=True)
     st.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin-bottom:8px;'>"
-                + ("AI investment bubble: fragility index (v1)" if is_en else "Інвестиційна бульбашка ШІ: індекс крихкості (v1)")
+                + ("AI investment bubble: fragility index (v2)" if is_en else "Інвестиційна бульбашка ШІ: індекс крихкості (v2)")
                 + "</div>", unsafe_allow_html=True)
 
     if bubble_error:
@@ -1711,6 +1714,9 @@ with tab_money:
             f"<div style='font-size:0.7rem;color:#64748b;margin-top:4px;'>"
                 + (f"{n_used} of {n_all} components" if is_en else f"складників: {n_used} з {n_all}")
                 + "</div></div>", unsafe_allow_html=True)
+            if bubble["indeed_last"]:
+                st.caption((f"Indeed postings data as of {bubble['indeed_last']}" if is_en
+                            else f"Дані вакансій Indeed станом на {bubble['indeed_last']}"))
             for mid, (en, ua) in BUBBLE_PARTS.items():
                 p = bubble["parts"].get(mid)
                 if p is None:
@@ -1807,7 +1813,7 @@ with tab_money:
             if is_en:
                 st.markdown(r"""
             * **Score of a component (0-100):** the percentile of today's value among **all earlier values** of that series (expanding window). Every past day uses only what was known that day, so the line before 2022 is an honest out-of-sample check.
-            * **Components (v1, equal weights):** Moody's Baa credit spread, high-yield spread (history only since late 2023), 10-year Treasury yield, fed funds rate, developer postings relative to all postings on Indeed (US; fewer developers = higher score), and capex / operating cash flow of Microsoft, Alphabet, Amazon and Meta (4 quarters, SEC filings; score available from October 2021, so its history is short).
+            * **Components (v2, equal weights; Indeed values are carried up to 35 days because the source lags):** Moody's Baa credit spread, high-yield spread (history only since late 2023), 10-year Treasury yield, fed funds rate, developer postings relative to all postings on Indeed (US; fewer developers = higher score), and capex / operating cash flow of Microsoft, Alphabet, Amazon and Meta (4 quarters, SEC filings; score available from October 2021, so its history is short).
             * **Index:** the mean of the available component scores (at least 2). Zones 0-40 / 40-70 / 70-100 are v0 conventions, not calibrated.
             * **Not a forecast and not investment advice.** It shows how unusual today's financing and hiring conditions are against their own history.
             * **Sources:** FRED (Federal Reserve Bank of St. Louis); Indeed Hiring Lab via FRED. Spreads (ICE BofA, Moody's) are shown only as scores, not raw values, because of their licences.
@@ -1815,7 +1821,7 @@ with tab_money:
             else:
                 st.markdown(r"""
             * **Бал складника (0-100):** процентиль сьогоднішнього значення серед **усіх попередніх** значень цього ряду (розширюване вікно). Для кожного дня в минулому використано лише те, що було відомо того дня, тож лінія перед 2022 роком - чесна перевірка «наперед».
-            * **Складники (v1, рівні ваги):** кредитний спред Moody's Baa, спред високодохідних облігацій (історія лише з кінця 2023), дохідність 10-річних облігацій США, ставка ФРС, вакансії розробників відносно всіх вакансій на Indeed (США; менше розробників = вищий бал), а також капвидатки / операційний грошовий потік Microsoft, Alphabet, Amazon і Meta (за 4 квартали, звіти SEC; бал є з жовтня 2021, тож його історія коротка).
+            * **Складники (v2, рівні ваги; значення Indeed тримаються до 35 днів, бо джерело запізнюється):** кредитний спред Moody's Baa, спред високодохідних облігацій (історія лише з кінця 2023), дохідність 10-річних облігацій США, ставка ФРС, вакансії розробників відносно всіх вакансій на Indeed (США; менше розробників = вищий бал), а також капвидатки / операційний грошовий потік Microsoft, Alphabet, Amazon і Meta (за 4 квартали, звіти SEC; бал є з жовтня 2021, тож його історія коротка).
             * **Індекс:** середнє наявних балів (щонайменше 2). Зони 0-40 / 40-70 / 70-100 - умовні межі v0, не відкалібровані.
             * **Це не прогноз і не інвестиційна порада.** Індекс показує, наскільки незвичні сьогоднішні умови фінансування й найму порівняно з їхньою власною історією.
             * **Джерела:** FRED (Federal Reserve Bank of St. Louis); Indeed Hiring Lab через FRED. Спреди (ICE BofA, Moody's) показано лише як бали, не сирими значеннями, через умови їхніх ліцензій.
