@@ -11,7 +11,6 @@ ui_overview.py
    - гроші: квартальні капвитрати Amazon, Alphabet, Meta, Microsoft (SEC EDGAR), простір під
      лінією залито за джерелами: власний заробіток / борг / продаж акцій (частки надходжень
      кварталу, застосовані до капвитрат - компанії не розкривають, з чого оплачено будівництво).
-   - обчислення на навчання: рекорди Epoch AI (train_compute_x_gpt2), перераховані від грудня 2023.
 2) «На що спрямовані дослідження ШІ: на зростання автономності чи на людський нагляд» -
    щоквартально два стовпчики (arxiv_group_autonomy, arxiv_group_oversight); усередині - напрями
    (arxiv_share_*), поділені пропорційно, бо одна стаття може стосуватися кількох напрямів.
@@ -33,6 +32,8 @@ import streamlit as st
 from collectors.arxiv_counts import DIRECTIONS, GROUPS
 from metrics.people import people_growth
 from metrics.people_hour import line as people_hour_line
+
+import ui_chips
 
 from metrics.freshness import as_of_note
 
@@ -57,7 +58,6 @@ C_AUTONOMY = "#7F77DD"
 C_ESTIMATE = "#B3ADEB"
 C_PEOPLE = "#1D9E75"
 C_MONEY = "#854F0B"
-C_COMPUTE = "#2563EB"
 C_OWN, C_DEBT, C_EQUITY = "#B4B2A9", "#EF9F27", "#D85A30"
 
 DIR_COLORS = {
@@ -156,22 +156,6 @@ def load_cn_labs(sb) -> dict:
     return {"day": pd.Timestamp(day), "labs": labs}
 
 
-def compute_growth(rows: pd.DataFrame | None, today: pd.Timestamp) -> pd.Series:
-    """Рекорди обчислень на навчання (train_compute_x_gpt2) у разах від рекорду, чинного в базовому місяці.
-    Перша точка - базовий місяць (×1); остання - сьогодні з чинним рекордом. Порожньо без бази."""
-    if rows is None or rows.empty:
-        return pd.Series(dtype=float)
-    s = rows.set_index("period_start")["value"].dropna().sort_index()
-    before = s[s.index < BASE_MONTH + pd.DateOffset(months=1)]
-    if before.empty:
-        return pd.Series(dtype=float)
-    after = s[s.index >= BASE_MONTH + pd.DateOffset(months=1)] / before.iloc[-1]
-    out = pd.concat([pd.Series([1.0], index=[BASE_MONTH]), after])
-    if today > out.index[-1]:
-        out.loc[today] = out.iloc[-1]
-    return out
-
-
 @st.cache_data(ttl=600, show_spinner=False)
 def load_growth(_sb) -> tuple[dict | None, str | None]:
     try:
@@ -192,11 +176,7 @@ def load_growth(_sb) -> tuple[dict | None, str | None]:
                               .select("model_name,release_date,intelligence,index_version").execute().data)
         except Exception:
             aa = pd.DataFrame()
-        try:                                             # лінія обчислень - не обов'язкова для графіка
-            compute = _fetch(_sb, "train_compute_x_gpt2", None)
-        except Exception:
-            compute = pd.DataFrame()
-        return {"t50": t50, "eci": eci, "ai": ai, "fin": fin, "combined": combined, "aa": aa, "compute": compute,
+        return {"t50": t50, "eci": eci, "ai": ai, "fin": fin, "combined": combined, "aa": aa,
                 "cn_labs": load_cn_labs(_sb)}, None
     except Exception as ex:
         return None, str(ex)[:300]
@@ -666,8 +646,8 @@ def render_growth(sb, is_en: bool) -> None:
     chart_slot = st.container()                        # графік - над перемикачем
     detailed = st.toggle(_t(is_en, "More",
                             "Більше"), value=False, key="growth_detailed")
-    title = (_t(is_en, "How fast it grows: autonomy, AI specialists, money and compute",
-                "Як швидко зростає: автономність, фахівці ШІ, гроші й обчислення") if detailed else
+    title = (_t(is_en, "How fast it grows: autonomy, AI specialists and money",
+                "Як швидко зростає: автономність, фахівці ШІ і гроші") if detailed else
              _t(is_en, "How modern AI abilities grew compared with GPT-2",
                 "Зростання можливостей сучасного ШІ порівняно з GPT-2"))
     title_slot.markdown("<div style='font-weight:800; font-size:1.05rem; color:#0f172a; margin:6px 0 2px;'>"
@@ -685,8 +665,8 @@ def render_growth(sb, is_en: bool) -> None:
         note += aa_note(data.get("aa"), backup, is_en)
         render_how(data, leaders, top, is_en, note, tie_note=False)
         return
-    caption_slot.caption(_t(is_en, "Times more than in December 2023 · one scale for all four lines · hover or tap for details",
-                            "У скільки разів більше, ніж у грудні 2023 · одна шкала для чотирьох ліній · наведіть або торкніться"))
+    caption_slot.caption(_t(is_en, "Times more than in December 2023 · one scale for all three lines · hover or tap for details",
+                            "У скільки разів більше, ніж у грудні 2023 · одна шкала для трьох ліній · наведіть або торкніться"))
 
     fig = go.Figure()
     # --- гроші: заливка за джерелами від ×1 до лінії капвитрат
@@ -723,14 +703,6 @@ def render_growth(sb, is_en: bool) -> None:
                 "from ×%{customdata[1]:.1f} to ×%{customdata[2]:.1f} across countries<extra></extra>",
                 "%{x|%m.%Y}: ×%{y:.1f} — середнє %{customdata[0]:.0f} країн<br>"
                 "від ×%{customdata[1]:.1f} до ×%{customdata[2]:.1f} між країнами<extra></extra>")))
-    # --- обчислення на навчання: сходинки, бо це рекорд, який тримається до наступного
-    compute = compute_growth(data.get("compute"), pd.Timestamp.today().normalize())
-    if not compute.empty:
-        fig.add_trace(go.Scatter(
-            x=compute.index, y=compute, mode="lines", line=dict(color=C_COMPUTE, width=2.5, shape="hv"),
-            name=_t(is_en, "Training compute", "Обчислення (чипи)"), legendrank=5,
-            hovertemplate=_t(is_en, "%{x|%b %Y}: largest training run ×%{y:.1f}<extra></extra>",
-                             "%{x|%m.%Y}: найбільше навчання ×%{y:.1f}<extra></extra>")))
     # --- автономність
     b0 = aut["base"]
     y_top = 3.1                                        # log10; росте, якщо оцінка виходить за ×1000
@@ -823,6 +795,7 @@ def render_growth(sb, is_en: bool) -> None:
                 + f"<span style='{sq}background:{C_DEBT}'></span>" + _t(is_en, "debt", "борг")
                 + f"<span style='{sq}background:{C_EQUITY}'></span>" + _t(is_en, "share sales", "продаж акцій")
                 + "</div>", unsafe_allow_html=True)
+    ui_chips.render_chips(sb, is_en, show_chart)
     if not new_set.empty and not tail.empty:           # пояснення штрихової частини, лише коли вона є
         st.caption(_t(is_en,
                       "There is no single stable measure of AI abilities yet. The solid and dotted lines are based "
@@ -832,14 +805,6 @@ def render_growth(sb, is_en: bool) -> None:
                       "виміри METR, а найсвіжіша штрихова частина є оцінкою за тестовими балами моделей, а не "
                       "виміром."))
 
-    if not compute.empty:
-        st.markdown(_t(is_en,
-                       "**Training compute** — how much computation (chip work) went into training the largest model "
-                       "to date. A step means a new record. This is a lower bound: many closed models do not disclose "
-                       "it. Source: Epoch AI (CC BY 4.0).",
-                       "**Обчислення (чипи)** — скільки обчислень (роботи чипів) пішло на навчання найбільшої на той час "
-                       "моделі. Сходинка означає новий рекорд. Це нижня межа: багато закритих моделей цього не "
-                       "оприлюднюють. Джерело: Epoch AI (CC BY 4.0)."))
     render_how(data, leaders, top, is_en)
 
     c1, c2, c3 = st.columns(3)

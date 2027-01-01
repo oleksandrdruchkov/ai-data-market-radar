@@ -31,3 +31,8 @@ jobs:
       - name: GPU rental prices
         if: ${{ !cancelled() }}
         run: python -m collectors.gpu_rentals
+
+      - name: AI chips sold (Epoch; sql/062)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: python -m collectors.chip_sales
