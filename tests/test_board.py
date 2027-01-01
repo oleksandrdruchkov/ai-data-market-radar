@@ -257,4 +257,5 @@ def test_no_vote_with_two_phrases_and_no_winner_on_tie():
 
 def test_queued_question_is_discussed_once():
     assert b.queued_topic([]) == {"Q1": b.QUEUE[0]}
-    assert b.queued_topic([b.QUEUE[0]]) == {}
+    assert b.queued_topic([b.QUEUE[0]]) == {"Q2": b.QUEUE[1]}
+    assert b.queued_topic(b.QUEUE) == {}
