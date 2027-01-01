@@ -45,6 +45,7 @@ sql/032_metr_combined.sql               виміри METR T50 на об'єдна
 sql/033_oversight_and_events.sql        покриття наглядом і журнал подій виходу за межі
 sql/034_boundary_events_auto.sql        автопідтвердження подій і покриття (collectors/boundary_events.py)
 sql/036_epoch_rli_open_lag.sql          Remote Labor Index і відставання відкритих моделей (Epoch)
+sql/059_gpu_rentals.sql                 ціни оренди GPU (gpurentalprices.com)
 collectors/system_cards.py              збирач карток Anthropic / OpenAI
 collectors/_card_verify.py              механічна перевірка (цитати, числа, друга модель) - без моделі
 metrics/autonomy.py                     розрахунок показників у fct_metric_values
