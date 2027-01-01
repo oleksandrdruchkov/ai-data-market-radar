@@ -1,6 +1,6 @@
 """
 metrics/bubble.py
-Індекс крихкості інвестиційної бульбашки ШІ, версія v1 -> fct_metric_values (щодня, region='US').
+Індекс крихкості інвестиційної бульбашки ШІ, версія v2 -> fct_metric_values (щодня, region='US').
 
 Складники (бал 0-100 кожен, більше = напруженіше):
   bubble_score_credit   fred_baa10y                           вищий спред = кредитори нервують
@@ -22,7 +22,8 @@ metrics/bubble.py
 
 Чесність:
   * бал з'являється лише після MIN_HISTORY днів історії ряду;
-  * пропуски (вихідні, запізнення Indeed) заповнюються останнім значенням не довше MAX_FFILL_DAYS;
+  * пропуски (вихідні, запізнення Indeed) заповнюються останнім значенням не довше MAX_FFILL_DAYS
+    (Indeed - не довше SLOW_FFILL_DAYS, на сторінці видно дату його останніх даних);
   * спреди ICE і Moody's на табло показуються лише як бали, не сирими значеннями (ліцензії);
   * v0: ваги й склад - перша версія, не перевірені; змінюйте METHOD_VERSION при будь-якій зміні.
 
@@ -42,10 +43,12 @@ from metrics.funding_ladder import ttm_asof, _load
 log = logging.getLogger("radar.metrics.bubble")
 
 RUN_LABEL = "metrics_bubble"
-METHOD_VERSION = "v1"
+METHOD_VERSION = "v2"
 REGION = "US"
 MIN_HISTORY = 250          # ~рік робочих днів
 MAX_FFILL_DAYS = 14
+# Indeed виходить із запізненням у кілька тижнів: інакше складник випадає й індекс стрибає без змін на ринку (v2)
+SLOW_FFILL_DAYS = {"indeed_softdev_postings": 35, "indeed_total_postings": 35}
 MIN_COMPONENTS = 2
 REWRITE_DAYS = 60          # після першого повного запису щодня переписуються лише останні 60 днів
 
@@ -118,7 +121,7 @@ def build_scores(raw: dict[str, pd.Series], min_history: int = MIN_HISTORY) -> p
     start = min(s.index.min() for s in raw.values() if len(s))
     end = max(s.index.max() for s in raw.values() if len(s))
     cal = pd.date_range(start, end, freq="D")
-    daily = {k: s.sort_index().reindex(cal).ffill(limit=MAX_FFILL_DAYS) for k, s in raw.items() if len(s)}
+    daily = {k: s.sort_index().reindex(cal).ffill(limit=SLOW_FFILL_DAYS.get(k, MAX_FFILL_DAYS)) for k, s in raw.items() if len(s)}
 
     scores = {}
     for sid, (inputs, direction) in COMPONENTS.items():
